@@ -263,7 +263,11 @@ function formatDateForFC(dt) {
     if (!dt) return null;
     const y = dt.getFullYear();
     const m = String(dt.getMonth() + 1).padStart(2, '0');
-    const d = String(dt.getDate()).pad// ======================= BREVO API MANAGER (EMAIL & SMS) ======================= //
+    const d = String(dt.getDate()).padStart(2, '0');
+    return `${y}-${m}-${d}`;
+}
+
+// ======================= BREVO API MANAGER (EMAIL & SMS) ======================= //
 const brevoManager = {
     getConfig: () => ({
         apiKey: localStorage.getItem('brevo_api_key') || '',
@@ -772,11 +776,12 @@ window.deletePrestation = async function(id) {
     const p = state.prestations.find(x => x.id === id); if(!p) return;
     if (await showFMRConfirm(`Supprimer cette demande ?`)) {
         const sheetDetails = await googleApiManager.getSpreadsheetDetails(state.currentSpreadsheetId); const sheetObj = sheetDetails.sheets.find(s => s.properties.title === PRESTATIONS_SHEET_NAME);
-        if (sheetObj) { await googleApiManager.deleteRow(state.currentSpreadsheetId, sheetObj.properties.sheetId, p.rowIndex); showNotification("Demande supprimée !", "info"); await preloadAllDataInBackground(); renderPrestationsKanban(); }
-    }
-};
-
-ound(); renderPrestationsKanban(); }
+        if (sheetObj) {
+            await googleApiManager.deleteRow(state.currentSpreadsheetId, sheetObj.properties.sheetId, p.rowIndex);
+            showNotification("Demande supprimée !", "info");
+            await preloadAllDataInBackground();
+            renderPrestationsKanban();
+        }
     }
 };
 
