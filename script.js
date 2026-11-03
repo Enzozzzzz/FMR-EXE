@@ -107,7 +107,8 @@ let state = {
     currentSpreadsheetId: localStorage.getItem('spreadsheetId') || null, spreadsheetDetails: null, currentSheet: null,
     headers: [], data: [], view: 'sheets', currentPage: 1, itemsPerPage: 12, formHeaders: [],
     comptaRawRows: [], expensesRawRows: [], projects: [], currentProjectChecklist: [],
-    clients: [], prestations: [], agenda: [], allStock: []
+    clients: [], prestations: [], agenda: [], allStock: [],
+    selectedClientIds: []
 };
 
 const els = {};
@@ -238,7 +239,7 @@ async function initializeApp() {
         });
     }
 
-    setupSaleForms(); setupExpenseForms(); setupProjectEvents(); setupTheme(); setupClientEvents(); setupPrestationEvents(); setupAgendaEvents();
+    setupSaleForms(); setupExpenseForms(); setupProjectEvents(); setupTheme(); setupClientEvents(); setupPrestationEvents(); setupBrevoEvents(); setupAgendaEvents();
 
     googleApiManager.initClient(updateAuthState);
     googleApiManager.loadGoogleScripts();
@@ -262,9 +263,113 @@ function formatDateForFC(dt) {
     if (!dt) return null;
     const y = dt.getFullYear();
     const m = String(dt.getMonth() + 1).padStart(2, '0');
-    const d = String(dt.getDate()).padStart(2, '0');
-    return `${y}-${m}-${d}`;
-}
+    const d = String(dt.getDate()).pad// ======================= BREVO API MANAGER (EMAIL & SMS) ======================= //
+const brevoManager = {
+    getConfig: () => ({
+        apiKey: localStorage.getItem('brevo_api_key') || '',
+        senderEmail: localStorage.getItem('brevo_sender_email') || '',
+        senderName: localStorage.getItem('brevo_sender_name') || 'Backroom by FMR',
+        smsSender: localStorage.getItem('brevo_sms_sender') || 'BackroomFMR'
+    }),
+
+    saveConfig: (apiKey, senderEmail, senderName, smsSender) => {
+        localStorage.setItem('brevo_api_key', apiKey.trim());
+        localStorage.setItem('brevo_sender_email', senderEmail.trim());
+        localStorage.setItem('brevo_sender_name', senderName.trim());
+        localStorage.setItem('brevo_sms_sender', smsSender.trim().substring(0, 11));
+    },
+
+    isConfigured: () => {
+        const cfg = brevoManager.getConfig();
+        return Boolean(cfg.apiKey && cfg.senderEmail);
+    },
+
+    // Extrait automatiquement l'email et le téléphone d'une chaîne "email / tel"
+    parseContact: (contactStr) => {
+        if (!contactStr) return { email: null, phone: null };
+        const str = String(contactStr).trim();
+
+        const emailMatch = str.match(/[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}/);
+        const email = emailMatch ? emailMatch[0] : null;
+
+        const withoutEmail = email ? str.replace(email, '') : str;
+        const phoneDigits = withoutEmail.replace(/[^\d+]/g, '');
+        let phone = null;
+
+        if (phoneDigits.length >= 9) {
+            if (phoneDigits.startsWith('0') && phoneDigits.length === 10) {
+                phone = '+33' + phoneDigits.substring(1);
+            } else if (phoneDigits.startsWith('33') && phoneDigits.length === 11) {
+                phone = '+' + phoneDigits;
+            } else if (phoneDigits.startsWith('+')) {
+                phone = phoneDigits;
+            }
+        }
+        return { email, phone };
+    },
+
+    // Envoi d'un Email via Brevo API v3
+    sendEmail: async (toEmail, toName, subject, textContent) => {
+        const cfg = brevoManager.getConfig();
+        if (!cfg.apiKey || !cfg.senderEmail) throw new Error("Clé API ou Email expéditeur Brevo non configuré.");
+
+        const htmlContent = `<div style="font-family: 'Segoe UI', sans-serif; color: #582D1D; line-height: 1.6; padding: 20px; background-color: #FFF7ED; border-radius: 12px; border: 1px solid #FFC182;">
+            <h2 style="color: #F76B15; margin-top: 0;">Backroom by FMR</h2>
+            <p style="white-space: pre-line; font-size: 15px;">${textContent}</p>
+            <hr style="border: none; border-top: 1px solid #FFC182; margin: 20px 0;">
+            <small style="color: #CC4E00;">Boutique & Créations Backroom by FMR</small>
+        </div>`;
+
+        const response = await fetch('https://api.brevo.com/v3/smtp/email', {
+            method: 'POST',
+            headers: {
+                'accept': 'application/json',
+                'api-key': cfg.apiKey,
+                'content-type': 'application/json'
+            },
+            body: JSON.stringify({
+                sender: { name: cfg.senderName, email: cfg.senderEmail },
+                to: [{ email: toEmail, name: toName || 'Client' }],
+                subject: subject,
+                htmlContent: htmlContent,
+                textContent: textContent
+            })
+        });
+
+        if (!response.ok) {
+            const errData = await response.json().catch(() => ({}));
+            throw new Error(errData.message || `Erreur Email HTTP ${response.status}`);
+        }
+        return await response.json();
+    },
+
+    // Envoi d'un SMS transactionnel via Brevo API v3
+    sendSMS: async (recipientPhone, content) => {
+        const cfg = brevoManager.getConfig();
+        if (!cfg.apiKey) throw new Error("Clé API Brevo non configurée.");
+
+        const response = await fetch('https://api.brevo.com/v3/transactionalSMS/sms', {
+            method: 'POST',
+            headers: {
+                'accept': 'application/json',
+                'api-key': cfg.apiKey,
+                'content-type': 'application/json'
+            },
+            body: JSON.stringify({
+                sender: cfg.smsSender || 'BackroomFMR',
+                recipient: recipientPhone,
+                content: content,
+                type: 'transactional'
+            })
+        });
+
+        if (!response.ok) {
+            const errData = await response.json().catch(() => ({}));
+            throw new Error(errData.message || `Erreur SMS HTTP ${response.status}`);
+        }
+        return await response.json();
+    }
+};
 
 // ======================= CRM CLIENTS & PRESTATIONS ======================= //
 
@@ -297,16 +402,49 @@ function setupClientEvents() {
 
 function renderClientsList() {
     const tbody = document.getElementById('clients-table-body'); if (!tbody) return;
-    if (state.clients.length === 0) { tbody.innerHTML = '<tr><td colspan="5" style="text-align:center;">Aucun client enregistré.</td></tr>'; return; }
-    tbody.innerHTML = state.clients.map(c => `
+    if (state.clients.length === 0) { tbody.innerHTML = '<tr><td colspan="6" style="text-align:center;">Aucun client enregistré.</td></tr>'; return; }
+    tbody.innerHTML = state.clients.map(c => {
+        const isChecked = state.selectedClientIds.includes(c.id) ? 'checked' : '';
+        const parsed = brevoManager.parseContact(c.contact);
+        const badges = [
+            parsed.email ? `<span class="contact-badge email" title="${parsed.email}"><i class="fas fa-envelope"></i> ${parsed.email}</span>` : '',
+            parsed.phone ? `<span class="contact-badge sms" title="${parsed.phone}"><i class="fas fa-mobile-alt"></i> ${parsed.phone}</span>` : ''
+        ].filter(Boolean).join(' ');
+
+        return `
         <tr>
-            <td><strong>${c.name}</strong></td><td>${c.contact || '-'}</td><td>${c.mensurations ? c.mensurations.substring(0, 50) + (c.mensurations.length>50?'...':'') : '-'}</td><td>${c.notes ? c.notes.substring(0, 40) + '...' : '-'}</td>
             <td class="text-center">
-                <button class="btn-table-action" style="background-color:var(--info); color:white;" onclick="editClient('${c.id}')"><i class="fas fa-pen"></i></button>
-                <button class="btn-table-action btn-table-cancel" onclick="deleteClient('${c.id}')"><i class="fas fa-trash"></i></button>
+                <input type="checkbox" class="client-select-cb" value="${c.id}" ${isChecked} onchange="toggleClientSelection('${c.id}', this.checked)">
             </td>
-        </tr>
-    `).join('');
+            <td><strong>${c.name}</strong></td>
+            <td>${badges || c.contact || '-'}</td>
+            <td>${c.mensurations ? c.mensurations.substring(0, 50) + (c.mensurations.length>50?'...':'') : '-'}</td>
+            <td>${c.notes ? c.notes.substring(0, 40) + '...' : '-'}</td>
+            <td class="text-center">
+                <button class="btn-table-action" style="background-color:var(--info); color:white;" onclick="editClient('${c.id}')" title="Modifier"><i class="fas fa-pen"></i></button>
+                <button class="btn-table-action btn-table-cancel" onclick="deleteClient('${c.id}')" title="Supprimer"><i class="fas fa-trash"></i></button>
+            </td>
+        </tr>`;
+    }).join('');
+    updateSelectedClientsCount();
+}
+
+window.toggleClientSelection = function(clientId, isChecked) {
+    if (isChecked) {
+        if (!state.selectedClientIds.includes(clientId)) state.selectedClientIds.push(clientId);
+    } else {
+        state.selectedClientIds = state.selectedClientIds.filter(id => id !== clientId);
+    }
+    updateSelectedClientsCount();
+};
+
+function updateSelectedClientsCount() {
+    const countEl = document.getElementById('selected-clients-count');
+    if (countEl) countEl.textContent = state.selectedClientIds.length;
+    const selectAllCb = document.getElementById('select-all-clients');
+    if (selectAllCb && state.clients.length > 0) {
+        selectAllCb.checked = state.selectedClientIds.length === state.clients.length;
+    }
 }
 
 window.editClient = function(id) {
@@ -319,8 +457,199 @@ window.deleteClient = async function(id) {
     const c = state.clients.find(x => x.id === id); if(!c) return;
     if (await showFMRConfirm(`Supprimer définitivement le client ${c.name} ?`)) {
         const sheetDetails = await googleApiManager.getSpreadsheetDetails(state.currentSpreadsheetId); const sheetObj = sheetDetails.sheets.find(s => s.properties.title === CLIENTS_SHEET_NAME);
-        if (sheetObj) { await googleApiManager.deleteRow(state.currentSpreadsheetId, sheetObj.properties.sheetId, c.rowIndex); showNotification("Client supprimé !", "info"); await preloadAllDataInBackground(); renderClientsList(); renderPrestationsKanban(); }
+        if (sheetObj) {
+            await googleApiManager.deleteRow(state.currentSpreadsheetId, sheetObj.properties.sheetId, c.rowIndex);
+            state.selectedClientIds = state.selectedClientIds.filter(cid => cid !== id);
+            showNotification("Client supprimé !", "info");
+            await preloadAllDataInBackground(); renderClientsList(); renderPrestationsKanban();
+        }
     }
+};
+
+function setupBrevoEvents() {
+    const selectAllCb = document.getElementById('select-all-clients');
+    if (selectAllCb) {
+        selectAllCb.addEventListener('change', (e) => {
+            if (e.target.checked) {
+                state.selectedClientIds = state.clients.map(c => c.id);
+            } else {
+                state.selectedClientIds = [];
+            }
+            renderClientsList();
+        });
+    }
+
+    const settingsBtn = document.getElementById('open-brevo-settings-btn');
+    if (settingsBtn) {
+        settingsBtn.addEventListener('click', () => {
+            const cfg = brevoManager.getConfig();
+            document.getElementById('brevo-api-key').value = cfg.apiKey;
+            document.getElementById('brevo-sender-email').value = cfg.senderEmail;
+            document.getElementById('brevo-sender-name').value = cfg.senderName;
+            document.getElementById('brevo-sms-sender').value = cfg.smsSender;
+            document.getElementById('brevo-settings-modal').style.display = 'block';
+        });
+    }
+
+    const settingsForm = document.getElementById('brevo-settings-form');
+    if (settingsForm) {
+        settingsForm.addEventListener('submit', (e) => {
+            e.preventDefault();
+            brevoManager.saveConfig(
+                document.getElementById('brevo-api-key').value,
+                document.getElementById('brevo-sender-email').value,
+                document.getElementById('brevo-sender-name').value,
+                document.getElementById('brevo-sms-sender').value
+            );
+            document.getElementById('brevo-settings-modal').style.display = 'none';
+            showNotification("Configuration Brevo enregistrée !", "success");
+        });
+    }
+
+    const campaignBtn = document.getElementById('open-brevo-campaign-btn');
+    if (campaignBtn) {
+        campaignBtn.addEventListener('click', () => {
+            if (!brevoManager.isConfigured()) {
+                showNotification("Veuillez d'abord configurer votre clé API Brevo.", "info");
+                document.getElementById('open-brevo-settings-btn')?.click();
+                return;
+            }
+            if (state.selectedClientIds.length === 0) {
+                showNotification("Sélectionnez au moins un client dans le répertoire.", "error");
+                return;
+            }
+            const selectedClients = state.clients.filter(c => state.selectedClientIds.includes(c.id));
+            document.getElementById('brevo-campaign-recipients-info').innerHTML = 
+                `<i class="fas fa-users" style="color:var(--primary);"></i> <strong>${selectedClients.length} client(s) sélectionné(s) :</strong> ` +
+                selectedClients.map(c => c.name).join(', ');
+            document.getElementById('brevo-campaign-modal').style.display = 'block';
+        });
+    }
+
+    const channelSelect = document.getElementById('brevo-campaign-channel');
+    if (channelSelect) {
+        channelSelect.addEventListener('change', (e) => {
+            const subjGroup = document.getElementById('brevo-campaign-subject-group');
+            if (subjGroup) subjGroup.style.display = (e.target.value === 'sms') ? 'none' : 'block';
+        });
+    }
+
+    const notifChannelSelect = document.getElementById('notif-prest-channel');
+    if (notifChannelSelect) {
+        notifChannelSelect.addEventListener('change', (e) => {
+            const subjGroup = document.getElementById('notif-prest-subject-group');
+            if (subjGroup) subjGroup.style.display = (e.target.value === 'sms') ? 'none' : 'block';
+        });
+    }
+
+    const campaignForm = document.getElementById('brevo-campaign-form');
+    if (campaignForm) {
+        campaignForm.addEventListener('submit', async (e) => {
+            e.preventDefault();
+            const channel = document.getElementById('brevo-campaign-channel').value;
+            const subject = document.getElementById('brevo-campaign-subject').value || 'Actualité Backroom by FMR';
+            const rawMessage = document.getElementById('brevo-campaign-message').value;
+            const selectedClients = state.clients.filter(c => state.selectedClientIds.includes(c.id));
+
+            let sentCount = 0;
+            let errorCount = 0;
+            showNotification(`Envoi en cours à ${selectedClients.length} client(s)...`, "info");
+
+            for (const client of selectedClients) {
+                const { email, phone } = brevoManager.parseContact(client.contact);
+                const personalizedMsg = rawMessage.replace(/\{nom\}/gi, client.name);
+
+                try {
+                    if ((channel === 'email' || channel === 'both') && email) {
+                        await brevoManager.sendEmail(email, client.name, subject, personalizedMsg);
+                        sentCount++;
+                    }
+                    if ((channel === 'sms' || channel === 'both') && phone) {
+                        await brevoManager.sendSMS(phone, personalizedMsg);
+                        sentCount++;
+                    }
+                } catch (err) {
+                    console.error(`Erreur d'envoi pour ${client.name}:`, err);
+                    errorCount++;
+                }
+            }
+
+            document.getElementById('brevo-campaign-modal').style.display = 'none';
+            campaignForm.reset();
+            showNotification(`Campagne terminée : ${sentCount} envoi(s) réussi(s)${errorCount > 0 ? `, ${errorCount} échec(s)` : ''} !`, errorCount > 0 ? "info" : "success");
+        });
+    }
+
+    const notifForm = document.getElementById('brevo-prestation-done-form');
+    if (notifForm) {
+        notifForm.addEventListener('submit', async (e) => {
+            e.preventDefault();
+            const clientId = document.getElementById('notif-prest-client-id').value;
+            const client = state.clients.find(c => c.id === clientId);
+            if (!client) return;
+
+            const { email, phone } = brevoManager.parseContact(client.contact);
+            const channel = document.getElementById('notif-prest-channel').value;
+            const subject = document.getElementById('notif-prest-subject').value || 'Votre pièce personnalisée est prête ! - Backroom by FMR';
+            const message = document.getElementById('notif-prest-message').value;
+
+            try {
+                let sent = false;
+                if ((channel === 'email' || channel === 'both') && email) {
+                    await brevoManager.sendEmail(email, client.name, subject, message);
+                    sent = true;
+                }
+                if ((channel === 'sms' || channel === 'both') && phone) {
+                    await brevoManager.sendSMS(phone, message);
+                    sent = true;
+                }
+                if (sent) {
+                    showNotification(`Notification envoyée avec succès à ${client.name} !`, "success");
+                } else {
+                    showNotification(`Aucune coordonnée valide (${channel}) trouvée pour ${client.name}.`, "error");
+                }
+            } catch (err) {
+                showNotification(`Erreur Brevo : ${err.message}`, "error");
+            }
+            document.getElementById('brevo-prestation-done-modal').style.display = 'none';
+        });
+    }
+}
+
+window.triggerPrestationFinishedNotification = function(prestOrId) {
+    const prest = (typeof prestOrId === 'string') ? state.prestations.find(p => p.id === prestOrId) : prestOrId;
+    if (!prest) return;
+    const client = state.clients.find(c => c.id === prest.clientId);
+    if (!client) return;
+
+    if (!brevoManager.isConfigured()) {
+        showNotification("Prestation terminée ! (Configurez Brevo pour notifier le client par mail/SMS)", "info");
+        return;
+    }
+
+    const { email, phone } = brevoManager.parseContact(client.contact);
+    if (!email && !phone) {
+        showNotification(`Prestation terminée, mais ${client.name} n'a ni email ni téléphone valide renseigné.`, "info");
+        return;
+    }
+
+    document.getElementById('notif-prest-client-id').value = client.id;
+    document.getElementById('notif-prest-client-summary').innerHTML = `
+        <strong>Client :</strong> ${client.name}<br>
+        <strong>Coordonnées détectées :</strong> ${email ? `📧 ${email}` : ''} ${phone ? `📱 ${phone}` : ''}<br>
+        <strong>Prestation :</strong> ${prest.typePrest || 'Prestation'} - ${prest.demande || ''}
+    `;
+
+    const channelSel = document.getElementById('notif-prest-channel');
+    if (email && phone) channelSel.value = 'both';
+    else if (email) channelSel.value = 'email';
+    else if (phone) channelSel.value = 'sms';
+    channelSel.dispatchEvent(new Event('change'));
+
+    document.getElementById('notif-prest-message').value = 
+        `Bonjour ${client.name},\n\nBonne nouvelle ! Votre ${(prest.typePrest || 'prestation').toLowerCase()} (${prest.demande || ''}) est terminée et vous attend chez Backroom by FMR.\n\nÀ très vite en boutique !`;
+
+    document.getElementById('brevo-prestation-done-modal').style.display = 'block';
 };
 
 function setupPrestationEvents() {
@@ -344,23 +673,53 @@ function setupPrestationEvents() {
     if (prestForm) {
         prestForm.addEventListener('submit', async (e) => {
             e.preventDefault();
-            const editId = document.getElementById('prest-edit-id')?.value; const paiementStatus = document.getElementById('prest-paiement')?.value || 'Non payé'; const prixVal = document.getElementById('prest-prix')?.value || '0'; const typePrest = document.getElementById('prest-type')?.value || 'Standard';
-            const prestObj = [ editId || Date.now().toString(), document.getElementById('prest-client')?.value || '', new Date().toLocaleDateString('fr-FR'), document.getElementById('prest-demande')?.value || '', document.getElementById('prest-status')?.value || 'À traiter', prixVal, document.getElementById('prest-avancement')?.value || '', paiementStatus, typePrest, document.getElementById('prest-photo')?.value || '', document.getElementById('prest-modifications')?.value || '', document.getElementById('prest-mesures')?.value || '' ];
+            const editId = document.getElementById('prest-edit-id')?.value;
+            const paiementStatus = document.getElementById('prest-paiement')?.value || 'Non payé';
+            const prixVal = document.getElementById('prest-prix')?.value || '0';
+            const typePrest = document.getElementById('prest-type')?.value || 'Standard';
+            const newStatus = document.getElementById('prest-status')?.value || 'À traiter';
+            const clientIdVal = document.getElementById('prest-client')?.value || '';
+            const demandeVal = document.getElementById('prest-demande')?.value || '';
+
+            const prestObj = [ editId || Date.now().toString(), clientIdVal, new Date().toLocaleDateString('fr-FR'), demandeVal, newStatus, prixVal, document.getElementById('prest-avancement')?.value || '', paiementStatus, typePrest, document.getElementById('prest-photo')?.value || '', document.getElementById('prest-modifications')?.value || '', document.getElementById('prest-mesures')?.value || '' ];
 
             await ensurePrestationsSheetExists();
             let addToCompta = false;
+            let statusJustFinished = false;
+
             if (editId) {
                 const existing = state.prestations.find(p => p.id === editId);
-                if (existing) { if (existing.paiement !== 'Payé' && paiementStatus === 'Payé') { addToCompta = true; } await googleApiManager.updateRow(state.currentSpreadsheetId, `${PRESTATIONS_SHEET_NAME}!A${existing.rowIndex}:L${existing.rowIndex}`, prestObj); }
-            } else { if (paiementStatus === 'Payé') { addToCompta = true; } await googleApiManager.appendRow(state.currentSpreadsheetId, `${PRESTATIONS_SHEET_NAME}!A:L`, prestObj); }
+                if (existing) {
+                    if (existing.status !== newStatus && (newStatus === 'Terminé' || newStatus === 'Prêt')) {
+                        statusJustFinished = true;
+                    }
+                    if (existing.paiement !== 'Payé' && paiementStatus === 'Payé') { addToCompta = true; }
+                    await googleApiManager.updateRow(state.currentSpreadsheetId, `${PRESTATIONS_SHEET_NAME}!A${existing.rowIndex}:L${existing.rowIndex}`, prestObj);
+                }
+            } else {
+                if (newStatus === 'Terminé' || newStatus === 'Prêt') { statusJustFinished = true; }
+                if (paiementStatus === 'Payé') { addToCompta = true; }
+                await googleApiManager.appendRow(state.currentSpreadsheetId, `${PRESTATIONS_SHEET_NAME}!A:L`, prestObj);
+            }
 
             if (addToCompta) {
-                const ttc = parsePrice(prixVal); const ht = (ttc / 1.20).toFixed(2); const tva = (ttc - (ttc / 1.20)).toFixed(2); const paymentMethod = document.getElementById('prest-payment-method')?.value || 'Carte'; const clientId = document.getElementById('prest-client')?.value; const clientObj = state.clients.find(c => c.id === clientId); const clientName = clientObj ? clientObj.name : 'Client inconnu';
-                const comptaRow = [ new Date().toLocaleString('fr-FR'), "Prestation / Sur-mesure", "-", document.getElementById('prest-demande')?.value || 'Prestation', ttc.toFixed(2), ht, tva, paymentMethod, "Prestation de Service", `Client: ${clientName}`, "{}", "VALID" ];
+                const ttc = parsePrice(prixVal); const ht = (ttc / 1.20).toFixed(2); const tva = (ttc - (ttc / 1.20)).toFixed(2); const paymentMethod = document.getElementById('prest-payment-method')?.value || 'Carte'; const clientObj = state.clients.find(c => c.id === clientIdVal); const clientName = clientObj ? clientObj.name : 'Client inconnu';
+                const comptaRow = [ new Date().toLocaleString('fr-FR'), "Prestation / Sur-mesure", "-", demandeVal || 'Prestation', ttc.toFixed(2), ht, tva, paymentMethod, "Prestation de Service", `Client: ${clientName}`, "{}", "VALID" ];
                 await ensureComptaSheetExists(); await googleApiManager.appendRow(state.currentSpreadsheetId, `${COMPTA_SHEET_NAME}!A:L`, comptaRow);
             }
 
-            document.getElementById('prestation-modal').style.display = 'none'; showNotification("Prestation enregistrée !", "success"); await preloadAllDataInBackground(); renderPrestationsKanban();
+            document.getElementById('prestation-modal').style.display = 'none';
+            showNotification("Prestation enregistrée !", "success");
+            await preloadAllDataInBackground();
+            renderPrestationsKanban();
+
+            if (statusJustFinished) {
+                window.triggerPrestationFinishedNotification({
+                    clientId: clientIdVal,
+                    typePrest: typePrest,
+                    demande: demandeVal
+                });
+            }
         });
     }
 }
@@ -371,7 +730,15 @@ window.handlePrestDrop = async function(e, targetStatus) {
     const data = e.dataTransfer.getData('application/json'); if (!data) return;
     const parsed = JSON.parse(data); if (parsed.type !== 'prestation') return;
     const prest = state.prestations.find(p => p.id == parsed.id);
-    if(prest && prest.status !== targetStatus) { prest.status = targetStatus; await googleApiManager.updateRow(state.currentSpreadsheetId, `${PRESTATIONS_SHEET_NAME}!E${prest.rowIndex}`, [targetStatus]); renderPrestationsKanban(); }
+    if (prest && prest.status !== targetStatus) {
+        const prevStatus = prest.status;
+        prest.status = targetStatus;
+        await googleApiManager.updateRow(state.currentSpreadsheetId, `${PRESTATIONS_SHEET_NAME}!E${prest.rowIndex}`, [targetStatus]);
+        renderPrestationsKanban();
+        if ((targetStatus === 'Terminé' || targetStatus === 'Prêt') && prevStatus !== targetStatus) {
+            window.triggerPrestationFinishedNotification(prest);
+        }
+    }
 };
 
 function renderPrestationsKanban() {
@@ -388,7 +755,7 @@ function renderPrestationsKanban() {
                 let imgHtml = p.photoPiece ? `<img src="${convertDriveImage(p.photoPiece)}" style="width:100%; height:120px; object-fit:cover; border-radius:6px; margin-bottom:8px;" alt="Pièce originale">` : '';
                 customHtml = `<div style="background:var(--light); padding:8px; border-radius:6px; margin-top:8px; border: 1px dashed var(--border-color); font-size:0.8rem;">${imgHtml}<strong style="color:var(--secondary);"><i class="fas fa-cut"></i> ${p.typePrest}</strong>${p.modifications ? `<div style="margin-top:4px;"><strong>Modifs:</strong> ${p.modifications}</div>` : ''}${p.mesures ? `<div style="margin-top:4px;"><strong>Mesures:</strong> ${p.mesures}</div>` : ''}</div>`;
             }
-            card.innerHTML = `<div style="display:flex; justify-content:space-between; align-items:center;"><div class="kanban-card-title"><i class="fas fa-user-circle"></i> ${clientName}</div><span class="priority-tag priority-Moyenne">${p.prix ? p.prix+'€' : '-'}</span></div><div style="display:flex; justify-content:space-between; align-items:center; margin-top:4px;"><div style="font-size:0.8rem; color:var(--gray);"><i class="fas fa-calendar"></i> ${p.date}</div>${paiementBadge}</div><div style="font-size:0.85rem; color:var(--dark); font-weight:600; margin-top:8px;">${p.demande}</div>${customHtml}${p.avancement ? `<div style="font-size:0.8rem; background:var(--light); padding:6px; border-radius:6px; margin-top:6px;"><i>Avancement :</i> ${p.avancement}</div>` : ''}<div style="display:flex; justify-content:flex-end; gap:6px; margin-top:5px; border-top:1px solid var(--border-color); padding-top:8px;"><button class="btn btn-secondary" onclick="editPrestation('${p.id}')" style="padding:4px 8px; font-size:11px;" title="Modifier"><i class="fas fa-pen"></i></button><button class="btn btn-secondary" onclick="deletePrestation('${p.id}')" style="padding:4px 8px; font-size:11px;" title="Supprimer"><i class="fas fa-trash"></i></button></div>`;
+            card.innerHTML = `<div style="display:flex; justify-content:space-between; align-items:center;"><div class="kanban-card-title"><i class="fas fa-user-circle"></i> ${clientName}</div><span class="priority-tag priority-Moyenne">${p.prix ? p.prix+'€' : '-'}</span></div><div style="display:flex; justify-content:space-between; align-items:center; margin-top:4px;"><div style="font-size:0.8rem; color:var(--gray);"><i class="fas fa-calendar"></i> ${p.date}</div>${paiementBadge}</div><div style="font-size:0.85rem; color:var(--dark); font-weight:600; margin-top:8px;">${p.demande}</div>${customHtml}${p.avancement ? `<div style="font-size:0.8rem; background:var(--light); padding:6px; border-radius:6px; margin-top:6px;"><i>Avancement :</i> ${p.avancement}</div>` : ''}<div style="display:flex; justify-content:flex-end; gap:6px; margin-top:5px; border-top:1px solid var(--border-color); padding-top:8px;"><button class="btn" onclick="triggerPrestationFinishedNotification('${p.id}')" style="padding:4px 8px; font-size:11px; background-color:var(--info);" title="Notifier le client (Mail/SMS)"><i class="fas fa-bell"></i></button><button class="btn btn-secondary" onclick="editPrestation('${p.id}')" style="padding:4px 8px; font-size:11px;" title="Modifier"><i class="fas fa-pen"></i></button><button class="btn btn-secondary" onclick="deletePrestation('${p.id}')" style="padding:4px 8px; font-size:11px;" title="Supprimer"><i class="fas fa-trash"></i></button></div>`;
             col.appendChild(card);
         }
     });
@@ -406,6 +773,10 @@ window.deletePrestation = async function(id) {
     if (await showFMRConfirm(`Supprimer cette demande ?`)) {
         const sheetDetails = await googleApiManager.getSpreadsheetDetails(state.currentSpreadsheetId); const sheetObj = sheetDetails.sheets.find(s => s.properties.title === PRESTATIONS_SHEET_NAME);
         if (sheetObj) { await googleApiManager.deleteRow(state.currentSpreadsheetId, sheetObj.properties.sheetId, p.rowIndex); showNotification("Demande supprimée !", "info"); await preloadAllDataInBackground(); renderPrestationsKanban(); }
+    }
+};
+
+ound(); renderPrestationsKanban(); }
     }
 };
 

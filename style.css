@@ -1192,3 +1192,33 @@ input[type="email"] {
 .notification {
     pointer-events: auto !important;
 }
+
+/* -------------------------------------
+   BADGES CONTACT & SELECTION BREVO
+-------------------------------------- */
+.contact-badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    padding: 3px 8px;
+    border-radius: 6px;
+    font-size: 0.78rem;
+    font-weight: 600;
+    margin: 2px;
+}
+.contact-badge.email {
+    background-color: #E3F2FD;
+    color: #1565C0;
+    border: 1px solid #BBDEFB;
+}
+.contact-badge.sms {
+    background-color: #E8F5E9;
+    color: #2E7D32;
+    border: 1px solid #C8E6C9;
+}
+.client-select-cb, #select-all-clients {
+    width: 18px !important;
+    height: 18px !important;
+    accent-color: var(--primary);
+    cursor: pointer !important;
+}

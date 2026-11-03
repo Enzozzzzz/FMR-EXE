@@ -175,6 +175,12 @@
                                 <button type="button" class="btn-switch active" id="view-clients-list-btn"><i class="fas fa-address-book"></i> Répertoire</button>
                                 <button type="button" class="btn-switch" id="view-prestations-kanban-btn"><i class="fas fa-tasks"></i> Demandes en cours</button>
                             </div>
+                            <button id="open-brevo-campaign-btn" class="btn" style="background-color: var(--info); width:auto; margin:0;">
+                                <i class="fas fa-paper-plane"></i> Message Groupé (<span id="selected-clients-count">0</span>)
+                            </button>
+                            <button id="open-brevo-settings-btn" class="btn btn-secondary" style="width:auto; margin:0;" title="Paramètres API Brevo">
+                                <i class="fas fa-cog"></i> Config Brevo
+                            </button>
                             <button id="add-client-btn" class="btn btn-secondary" style="width:auto; margin:0;">
                                 <i class="fas fa-user-plus"></i> + Client
                             </button>
@@ -191,6 +197,9 @@
                         <table class="stats-table">
                             <thead>
                                 <tr>
+                                    <th style="width: 40px; text-align: center;">
+                                        <input type="checkbox" id="select-all-clients" title="Tout sélectionner">
+                                    </th>
                                     <th>Nom du Client</th>
                                     <th>Contact (Email / Tél)</th>
                                     <th>Mensurations & Tailles</th>
@@ -199,7 +208,7 @@
                                 </tr>
                             </thead>
                             <tbody id="clients-table-body">
-                                <tr><td colspan="5" style="text-align:center;">Aucun client enregistré.</td></tr>
+                                <tr><td colspan="6" style="text-align:center;">Aucun client enregistré.</td></tr>
                             </tbody>
                         </table>
                     </div>
@@ -1191,6 +1200,121 @@
                 <button type="submit" class="btn btn-finish">Charger la Sheet</button>
             </form>
             <button id="g-logout-btn-main" class="btn btn-secondary" style="margin-top: 10px;">Déconnexion</button>
+        </div>
+    </div>
+
+    <!-- MODAL CONFIGURATION BREVO -->
+    <div class="modal" id="brevo-settings-modal">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h3><i class="fas fa-key"></i> Configuration API Brevo</h3>
+                <button class="close" type="button">&times;</button>
+            </div>
+            <div class="modal-body">
+                <form id="brevo-settings-form">
+                    <div class="form-group">
+                        <label for="brevo-api-key">Clé API Brevo (v3) *</label>
+                        <input type="password" id="brevo-api-key" required placeholder="xkeysib-...">
+                        <small style="color:var(--gray); font-size:0.8rem; display:block; margin-top:4px;">Disponible dans Brevo &rarr; SMTP &amp; API &rarr; Clés API</small>
+                    </div>
+                    <div class="form-group">
+                        <label for="brevo-sender-email">Email Expéditeur (validé sur Brevo) *</label>
+                        <input type="email" id="brevo-sender-email" required placeholder="contact@backroom-fmr.fr">
+                    </div>
+                    <div class="form-group">
+                        <label for="brevo-sender-name">Nom Expéditeur Email *</label>
+                        <input type="text" id="brevo-sender-name" required placeholder="Backroom by FMR">
+                    </div>
+                    <div class="form-group">
+                        <label for="brevo-sms-sender">Nom Expéditeur SMS (max 11 caractères) *</label>
+                        <input type="text" id="brevo-sms-sender" maxlength="11" required placeholder="BackroomFMR">
+                    </div>
+                    <div class="modal-footer">
+                        <button type="button" class="btn btn-secondary close-modal-btn">Annuler</button>
+                        <button type="submit" class="btn btn-finish">Sauvegarder</button>
+                    </div>
+                </form>
+            </div>
+        </div>
+    </div>
+
+    <!-- MODAL ENVOI GROUPÉ (ÉVÉNEMENTS / CAMPAGNES) -->
+    <div class="modal" id="brevo-campaign-modal">
+        <div class="modal-content modal-lg">
+            <div class="modal-header">
+                <h3><i class="fas fa-bullhorn"></i> Envoyer un Message Groupé aux Clients</h3>
+                <button class="close" type="button">&times;</button>
+            </div>
+            <div class="modal-body">
+                <form id="brevo-campaign-form">
+                    <div id="brevo-campaign-recipients-info" style="padding:12px; background:var(--white); border:1px solid var(--border-color); border-radius:8px; margin-bottom:15px; font-weight:600;"></div>
+
+                    <div class="dynamic-fields-grid">
+                        <div class="form-group">
+                            <label for="brevo-campaign-channel">Canal d'envoi *</label>
+                            <select id="brevo-campaign-channel" required>
+                                <option value="email">📧 Email uniquement</option>
+                                <option value="sms">📱 SMS uniquement</option>
+                                <option value="both">📧 + 📱 Email &amp; SMS</option>
+                            </select>
+                        </div>
+                        <div class="form-group" id="brevo-campaign-subject-group">
+                            <label for="brevo-campaign-subject">Objet de l'Email *</label>
+                            <input type="text" id="brevo-campaign-subject" placeholder="Ex: Invitation Soirée Privée Backroom by FMR">
+                        </div>
+                    </div>
+
+                    <div class="form-group" style="margin-top:15px;">
+                        <label for="brevo-campaign-message">Message * <small style="color:var(--primary);">(Utilisez <strong>{nom}</strong> pour personnaliser avec le nom du client)</small></label>
+                        <textarea id="brevo-campaign-message" rows="5" required placeholder="Bonjour {nom}, nous vous invitons à découvrir notre nouvelle collection capsule ce vendredi en boutique !"></textarea>
+                    </div>
+
+                    <div class="modal-footer">
+                        <button type="button" class="btn btn-secondary close-modal-btn">Annuler</button>
+                        <button type="submit" class="btn btn-finish"><i class="fas fa-paper-plane"></i> Envoyer à la sélection</button>
+                    </div>
+                </form>
+            </div>
+        </div>
+    </div>
+
+    <!-- MODAL NOTIFICATION PRESTATION / PERSO TERMINÉE -->
+    <div class="modal" id="brevo-prestation-done-modal">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h3><i class="fas fa-check-circle" style="color:var(--success);"></i> Notifier le Client (Prestation Terminée)</h3>
+                <button class="close" type="button">&times;</button>
+            </div>
+            <div class="modal-body">
+                <form id="brevo-prestation-done-form">
+                    <input type="hidden" id="notif-prest-client-id">
+                    <div id="notif-prest-client-summary" style="padding:10px; background:var(--white); border:1px solid var(--border-color); border-radius:8px; margin-bottom:15px; font-size:0.9rem;"></div>
+
+                    <div class="form-group">
+                        <label for="notif-prest-channel">Mode de notification *</label>
+                        <select id="notif-prest-channel" required>
+                            <option value="email">📧 Envoyer un Email</option>
+                            <option value="sms">📱 Envoyer un SMS</option>
+                            <option value="both">📧 + 📱 Email et SMS</option>
+                        </select>
+                    </div>
+
+                    <div class="form-group" id="notif-prest-subject-group">
+                        <label for="notif-prest-subject">Objet du mail</label>
+                        <input type="text" id="notif-prest-subject" value="Votre pièce personnalisée est prête ! - Backroom by FMR">
+                    </div>
+
+                    <div class="form-group">
+                        <label for="notif-prest-message">Message au client *</label>
+                        <textarea id="notif-prest-message" rows="4" required></textarea>
+                    </div>
+
+                    <div class="modal-footer">
+                        <button type="button" class="btn btn-secondary close-modal-btn">Ne pas notifier</button>
+                        <button type="submit" class="btn btn-finish" style="background-color:var(--success);"><i class="fas fa-paper-plane"></i> Envoyer la notification</button>
+                    </div>
+                </form>
+            </div>
         </div>
     </div>
 
