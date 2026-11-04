@@ -22,7 +22,7 @@ const AGENDA_SHEET_NAME = "Agenda";
 const COMPTA_HEADERS = ["Date", "Origine/Dossier", "Reference", "Nom/Description", "Prix TTC", "HT (80%)", "TVA", "Mode Reglement", "Type Transaction", "Details Specifiques", "Donnees Produit Origine", "Statut Operation"];
 const EXPENSES_HEADERS = ["ID", "Date", "Categorie", "Description", "Montant TTC", "Montant HT", "TVA", "Mode Paiement", "ProjetID"];
 const PROJECTS_HEADERS = ["ID", "Nom", "Date Debut", "Date Fin", "Statut", "Description", "Canaux", "Budget Ads", "Budget Prod", "Drive Link", "Plan", "Checklist", "Priorite", "Trello Link"];
-const CLIENTS_HEADERS = ["ID", "Nom", "Contact", "Mensurations", "Notes"];
+const CLIENTS_HEADERS = ["ID", "Nom", "Contact", "Mensurations", "Notes", "DetailsJSON"];
 const PRESTATIONS_HEADERS = ["ID", "ClientID", "Date", "Demande", "Statut", "Prix", "Avancement", "Paiement", "TypePrest", "PhotoPiece", "Modifications", "Mesures"];
 const AGENDA_HEADERS = ["ID", "Titre", "DateDebut", "DateFin", "Type", "Description"];
 
@@ -267,20 +267,39 @@ function formatDateForFC(dt) {
     return `${y}-${m}-${d}`;
 }
 
-// ======================= BREVO API MANAGER (EMAIL & SMS) ======================= //
-const brevoManager = {
-    getConfig: () => ({
-        apiKey: localStorage.getItem('brevo_api_key') || '',
-        senderEmail: localStorage.getItem('brevo_sender_email') || '',
-        senderName: localStorage.getItem('brevo_sender_name') || 'Backroom by FMR',
-        smsSender: localStorage.getItem('brevo_sms_sender') || 'BackroomFMR'
-    }),
+// ======================= BREVO API MANAGER (EMAIL UNIQUEMENT) ======================= //
+const BREVO_CAMPAIGN_TEMPLATES = {
+    evenement: {
+        subject: "Invitation Événement Privé - FMR",
+        message: "Bonjour {nom},\n\nNous avons le plaisir de vous inviter à notre prochain événement en boutique chez FMR.\n\nVenez découvrir nos nouvelles pièces et créations en avant-première !\n\nÀ très vite,\nFMR"
+    },
+    capsule: {
+        subject: "Nouvelle Collection Capsule disponible - FMR",
+        message: "Bonjour {nom},\n\nNotre nouvelle sélection de pièces uniques et créations vient d'arriver chez FMR.\n\nPassez nous voir en boutique pour la découvrir en exclusivité !\n\nÀ bientôt,\nFMR"
+    },
+    vente_privee: {
+        subject: "Vente Privée & Sélection Privilège - FMR",
+        message: "Bonjour {nom},\n\nEn tant que client privilégié FMR, nous vous réservons un accès prioritaire à nos nouvelles pièces et offres du moment.\n\nÀ très vite en boutique,\nFMR"
+    }
+};
 
-    saveConfig: (apiKey, senderEmail, senderName, smsSender) => {
-        localStorage.setItem('brevo_api_key', apiKey.trim());
-        localStorage.setItem('brevo_sender_email', senderEmail.trim());
-        localStorage.setItem('brevo_sender_name', senderName.trim());
-        localStorage.setItem('brevo_sms_sender', smsSender.trim().substring(0, 11));
+const brevoManager = {
+    getConfig: () => {
+        let savedName = localStorage.getItem('brevo_sender_name') || 'FMR';
+        if (savedName === 'Backroom by FMR') savedName = 'FMR';
+        return {
+            apiKey: (localStorage.getItem('brevo_api_key') || '').trim(),
+            senderEmail: (localStorage.getItem('brevo_sender_email') || '').trim(),
+            senderName: savedName.trim() || 'FMR',
+            listId: (localStorage.getItem('brevo_list_id') || '').trim()
+        };
+    },
+
+    saveConfig: (apiKey, senderEmail, senderName, listId = '') => {
+        localStorage.setItem('brevo_api_key', (apiKey || '').trim());
+        localStorage.setItem('brevo_sender_email', (senderEmail || '').trim());
+        localStorage.setItem('brevo_sender_name', (senderName || 'FMR').trim());
+        localStorage.setItem('brevo_list_id', (listId || '').trim());
     },
 
     isConfigured: () => {
@@ -288,40 +307,131 @@ const brevoManager = {
         return Boolean(cfg.apiKey && cfg.senderEmail);
     },
 
-    // Extrait automatiquement l'email et le téléphone d'une chaîne "email / tel"
+    // Extrait automatiquement l'email et le téléphone d'une chaîne "email | tel"
     parseContact: (contactStr) => {
         if (!contactStr) return { email: null, phone: null };
         const str = String(contactStr).trim();
 
         const emailMatch = str.match(/[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}/);
-        const email = emailMatch ? emailMatch[0] : null;
+        const email = emailMatch ? emailMatch[0].trim() : null;
 
         const withoutEmail = email ? str.replace(email, '') : str;
-        const phoneDigits = withoutEmail.replace(/[^\d+]/g, '');
-        let phone = null;
+        const phoneMatch = withoutEmail.match(/(?:\+33|0)[1-9](?:[\s.-]*\d{2}){4}/);
+        const phone = phoneMatch ? phoneMatch[0].trim() : null;
 
-        if (phoneDigits.length >= 9) {
-            if (phoneDigits.startsWith('0') && phoneDigits.length === 10) {
-                phone = '+33' + phoneDigits.substring(1);
-            } else if (phoneDigits.startsWith('33') && phoneDigits.length === 11) {
-                phone = '+' + phoneDigits;
-            } else if (phoneDigits.startsWith('+')) {
-                phone = phoneDigits;
-            }
-        }
         return { email, phone };
     },
 
-    // Envoi d'un Email via Brevo API v3
+    // Vérifie si un contact existe déjà dans Brevo via GET /v3/contacts/{email}
+    checkContactExists: async (email) => {
+        const cfg = brevoManager.getConfig();
+        if (!cfg.apiKey || !email) return false;
+        try {
+            const response = await fetch(`https://api.brevo.com/v3/contacts/${encodeURIComponent(email.trim())}`, {
+                method: 'GET',
+                headers: {
+                    'accept': 'application/json',
+                    'api-key': cfg.apiKey
+                }
+            });
+            return response.ok;
+        } catch (err) {
+            console.warn("Erreur vérification contact Brevo:", err);
+            return false;
+        }
+    },
+
+    // Crée ou met à jour un contact dans Brevo via POST /v3/contacts
+    syncBrevoContact: async (client) => {
+        const cfg = brevoManager.getConfig();
+        if (!cfg.apiKey || !client) return false;
+
+        const email = (client.email || brevoManager.parseContact(client.contact).email || '').trim();
+        if (!email) return false;
+
+        const fullName = String(client.name || '').trim();
+        const nameParts = fullName.split(/\s+/);
+        const firstname = nameParts[0] || '';
+        const lastname = nameParts.length > 1 ? nameParts.slice(1).join(' ') : firstname;
+
+        const listIds = [];
+        if (cfg.listId && !isNaN(parseInt(cfg.listId, 10))) {
+            listIds.push(parseInt(cfg.listId, 10));
+        }
+
+        const fullPayload = {
+            email: email,
+            extId: String(client.id || ''),
+            updateEnabled: true,
+            attributes: {
+                PRENOM: firstname,
+                NOM: lastname,
+                FIRSTNAME: firstname,
+                LASTNAME: lastname
+            }
+        };
+        if (listIds.length > 0) fullPayload.listIds = listIds;
+
+        try {
+            let response = await fetch('https://api.brevo.com/v3/contacts', {
+                method: 'POST',
+                headers: {
+                    'accept': 'application/json',
+                    'api-key': cfg.apiKey,
+                    'content-type': 'application/json'
+                },
+                body: JSON.stringify(fullPayload)
+            });
+
+            if (response.ok || response.status === 204 || response.status === 201) {
+                return true;
+            }
+
+            // Fallback minimal si certains attributs (PRENOM/FIRSTNAME/extId) n'existent pas dans le compte Brevo
+            const minimalPayload = {
+                email: email,
+                updateEnabled: true
+            };
+            if (listIds.length > 0) minimalPayload.listIds = listIds;
+
+            response = await fetch('https://api.brevo.com/v3/contacts', {
+                method: 'POST',
+                headers: {
+                    'accept': 'application/json',
+                    'api-key': cfg.apiKey,
+                    'content-type': 'application/json'
+                },
+                body: JSON.stringify(minimalPayload)
+            });
+
+            return (response.ok || response.status === 204 || response.status === 201);
+        } catch (err) {
+            console.warn(`Erreur réseau synchro Brevo pour ${email}:`, err);
+            return false;
+        }
+    },
+
+    // Envoi d'un Email via Brevo API v3 (POST /v3/smtp/email)
     sendEmail: async (toEmail, toName, subject, textContent) => {
         const cfg = brevoManager.getConfig();
-        if (!cfg.apiKey || !cfg.senderEmail) throw new Error("Clé API ou Email expéditeur Brevo non configuré.");
+        if (!cfg.apiKey || !cfg.senderEmail) {
+            throw new Error("Clé API ou Email expéditeur Brevo non configuré.");
+        }
+        const cleanToEmail = String(toEmail || '').trim();
+        if (!cleanToEmail) {
+            throw new Error("Adresse email du destinataire manquante.");
+        }
 
-        const htmlContent = `<div style="font-family: 'Segoe UI', sans-serif; color: #582D1D; line-height: 1.6; padding: 20px; background-color: #FFF7ED; border-radius: 12px; border: 1px solid #FFC182;">
-            <h2 style="color: #F76B15; margin-top: 0;">Backroom by FMR</h2>
-            <p style="white-space: pre-line; font-size: 15px;">${textContent}</p>
+        const safeHtmlBody = String(textContent || '')
+            .replace(/&/g, '&amp;')
+            .replace(/</g, '&lt;')
+            .replace(/>/g, '&gt;');
+
+        const htmlContent = `<div style="font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; color: #582D1D; line-height: 1.6; padding: 24px; background-color: #FFF7ED; border-radius: 12px; border: 1px solid #FFC182; max-width: 600px; margin: 0 auto;">
+            <h2 style="color: #F76B15; margin-top: 0; letter-spacing: 1px;">FMR</h2>
+            <p style="white-space: pre-line; font-size: 15px; color: #582D1D;">${safeHtmlBody}</p>
             <hr style="border: none; border-top: 1px solid #FFC182; margin: 20px 0;">
-            <small style="color: #CC4E00;">Boutique & Créations Backroom by FMR</small>
+            <small style="color: #CC4E00; font-weight: 600;">FMR</small>
         </div>`;
 
         const response = await fetch('https://api.brevo.com/v3/smtp/email', {
@@ -332,9 +442,9 @@ const brevoManager = {
                 'content-type': 'application/json'
             },
             body: JSON.stringify({
-                sender: { name: cfg.senderName, email: cfg.senderEmail },
-                to: [{ email: toEmail, name: toName || 'Client' }],
-                subject: subject,
+                sender: { name: cfg.senderName || 'FMR', email: cfg.senderEmail },
+                to: [{ email: cleanToEmail, name: (toName || 'Client').trim() }],
+                subject: (subject || 'Message FMR').trim(),
                 htmlContent: htmlContent,
                 textContent: textContent
             })
@@ -342,89 +452,316 @@ const brevoManager = {
 
         if (!response.ok) {
             const errData = await response.json().catch(() => ({}));
-            throw new Error(errData.message || `Erreur Email HTTP ${response.status}`);
+            throw new Error(errData.message || errData.code || `Erreur Brevo HTTP ${response.status}`);
         }
-        return await response.json();
-    },
-
-    // Envoi d'un SMS transactionnel via Brevo API v3
-    sendSMS: async (recipientPhone, content) => {
-        const cfg = brevoManager.getConfig();
-        if (!cfg.apiKey) throw new Error("Clé API Brevo non configurée.");
-
-        const response = await fetch('https://api.brevo.com/v3/transactionalSMS/sms', {
-            method: 'POST',
-            headers: {
-                'accept': 'application/json',
-                'api-key': cfg.apiKey,
-                'content-type': 'application/json'
-            },
-            body: JSON.stringify({
-                sender: cfg.smsSender || 'BackroomFMR',
-                recipient: recipientPhone,
-                content: content,
-                type: 'transactional'
-            })
-        });
-
-        if (!response.ok) {
-            const errData = await response.json().catch(() => ({}));
-            throw new Error(errData.message || `Erreur SMS HTTP ${response.status}`);
-        }
-        return await response.json();
+        if (response.status === 204) return {};
+        return await response.json().catch(() => ({}));
     }
 };
 
 // ======================= CRM CLIENTS & PRESTATIONS ======================= //
 
-async function ensureClientsSheetExists() {
-    const details = await googleApiManager.getSpreadsheetDetails(state.currentSpreadsheetId); if (!details) return;
-    if (!details.sheets.some(s => s.properties.title === CLIENTS_SHEET_NAME)) { await googleApiManager.addSheet(state.currentSpreadsheetId, CLIENTS_SHEET_NAME); await googleApiManager.appendRow(state.currentSpreadsheetId, `${CLIENTS_SHEET_NAME}!A1:E1`, CLIENTS_HEADERS); }
+function mapClientRow(r, idx) {
+    const id = r[0] || Date.now().toString();
+    const name = r[1] || 'Sans nom';
+    const contact = r[2] || '';
+    const mensurationsCol = r[3] || '';
+    const notesCol = r[4] || '';
+    let details = {};
+    if (r[5]) {
+        try { details = JSON.parse(r[5]); } catch (e) { details = {}; }
+    }
+    const parsedContact = brevoManager.parseContact(contact);
+    const email = (details.email !== undefined ? details.email : (parsedContact.email || '')).trim();
+    const phone = (details.phone !== undefined ? details.phone : (parsedContact.phone || '')).trim();
+
+    return {
+        id: String(id),
+        name: name,
+        contact: contact,
+        mensurations: details.mensurations !== undefined ? details.mensurations : mensurationsCol,
+        notes: details.notes !== undefined ? details.notes : notesCol,
+        category: details.category || 'Standard',
+        email: email,
+        phone: phone,
+        instagram: details.instagram || '',
+        birthday: details.birthday || '',
+        address: details.address || '',
+        sizeTop: details.sizeTop || '',
+        sizeBottom: details.sizeBottom || '',
+        sizeShoes: details.sizeShoes || '',
+        fit: details.fit || '',
+        chest: details.chest || '',
+        waist: details.waist || '',
+        hips: details.hips || '',
+        shoulders: details.shoulders || '',
+        sleeve: details.sleeve || '',
+        inseam: details.inseam || '',
+        preferences: details.preferences || '',
+        rowIndex: idx + 2
+    };
 }
+
+async function ensureClientsSheetExists() {
+    if (!state.currentSpreadsheetId) return;
+    const details = await googleApiManager.getSpreadsheetDetails(state.currentSpreadsheetId);
+    if (!details || !details.sheets) return;
+    if (!details.sheets.some(s => s.properties.title === CLIENTS_SHEET_NAME)) {
+        await googleApiManager.addSheet(state.currentSpreadsheetId, CLIENTS_SHEET_NAME);
+        await googleApiManager.appendRow(state.currentSpreadsheetId, `${CLIENTS_SHEET_NAME}!A1:F1`, CLIENTS_HEADERS);
+    }
+}
+
+async function loadClientsData() {
+    if (!state.currentSpreadsheetId) return;
+    await ensureClientsSheetExists();
+    const clientsRaw = await googleApiManager.getSheetData(state.currentSpreadsheetId, `${CLIENTS_SHEET_NAME}!A:F`);
+    state.clients = (clientsRaw && clientsRaw.length >= 2)
+        ? clientsRaw.slice(1).filter(r => r && r.some(c => c && String(c).trim() !== '')).map((r, i) => mapClientRow(r, i))
+        : [];
+    renderClientsList();
+}
+
 async function ensurePrestationsSheetExists() {
-    const details = await googleApiManager.getSpreadsheetDetails(state.currentSpreadsheetId); if (!details) return;
-    if (!details.sheets.some(s => s.properties.title === PRESTATIONS_SHEET_NAME)) { await googleApiManager.addSheet(state.currentSpreadsheetId, PRESTATIONS_SHEET_NAME); await googleApiManager.appendRow(state.currentSpreadsheetId, `${PRESTATIONS_SHEET_NAME}!A1:L1`, PRESTATIONS_HEADERS); }
+    if (!state.currentSpreadsheetId) return;
+    const details = await googleApiManager.getSpreadsheetDetails(state.currentSpreadsheetId);
+    if (!details || !details.sheets) return;
+    if (!details.sheets.some(s => s.properties.title === PRESTATIONS_SHEET_NAME)) {
+        await googleApiManager.addSheet(state.currentSpreadsheetId, PRESTATIONS_SHEET_NAME);
+        await googleApiManager.appendRow(state.currentSpreadsheetId, `${PRESTATIONS_SHEET_NAME}!A1:L1`, PRESTATIONS_HEADERS);
+    }
 }
 
 function setupClientEvents() {
     const addClientBtn = document.getElementById('add-client-btn');
-    if (addClientBtn) { addClientBtn.addEventListener('click', () => { document.getElementById('client-edit-id').value = ''; document.getElementById('client-form').reset(); const modal = document.getElementById('client-modal'); if(modal) modal.style.display = 'block'; }); }
+    if (addClientBtn) {
+        addClientBtn.addEventListener('click', () => {
+            document.getElementById('client-edit-id').value = '';
+            document.getElementById('client-form')?.reset();
+            const catEl = document.getElementById('client-category');
+            if (catEl) catEl.value = 'Standard';
+            const modal = document.getElementById('client-modal');
+            if (modal) modal.style.display = 'block';
+            setTimeout(() => document.getElementById('client-name')?.focus(), 50);
+        });
+    }
 
     const clientForm = document.getElementById('client-form');
     if (clientForm) {
         clientForm.addEventListener('submit', async (e) => {
             e.preventDefault();
-            const editId = document.getElementById('client-edit-id')?.value;
-            const clientObj = [ editId || Date.now().toString(), document.getElementById('client-name')?.value || '', document.getElementById('client-contact')?.value || '', document.getElementById('client-mensurations')?.value || '', document.getElementById('client-notes')?.value || '' ];
-            await ensureClientsSheetExists();
-            if (editId) { const existing = state.clients.find(c => c.id === editId); if (existing) await googleApiManager.updateRow(state.currentSpreadsheetId, `${CLIENTS_SHEET_NAME}!A${existing.rowIndex}:E${existing.rowIndex}`, clientObj); } else { await googleApiManager.appendRow(state.currentSpreadsheetId, `${CLIENTS_SHEET_NAME}!A:E`, clientObj); }
-            document.getElementById('client-modal').style.display = 'none'; showNotification("Client enregistré !", "success"); 
-            await preloadAllDataInBackground(); renderClientsList(); renderPrestationsKanban();
+            const submitBtn = document.getElementById('client-submit-btn') || clientForm.querySelector('button[type="submit"]');
+            const origBtnHtml = submitBtn ? submitBtn.innerHTML : '';
+            if (submitBtn) {
+                submitBtn.disabled = true;
+                submitBtn.innerHTML = '<i class="fas fa-circle-notch fa-spin"></i> Enregistrement...';
+            }
+
+            try {
+                const editId = document.getElementById('client-edit-id')?.value.trim();
+                const idVal = editId || Date.now().toString();
+                const nameVal = document.getElementById('client-name')?.value.trim() || 'Client sans nom';
+                const categoryVal = document.getElementById('client-category')?.value || 'Standard';
+                const emailVal = document.getElementById('client-email')?.value.trim() || '';
+                const phoneVal = document.getElementById('client-phone')?.value.trim() || '';
+                const instaVal = document.getElementById('client-instagram')?.value.trim() || '';
+                const birthdayVal = document.getElementById('client-birthday')?.value || '';
+                const addressVal = document.getElementById('client-address')?.value.trim() || '';
+
+                const sizeTop = document.getElementById('client-size-top')?.value || '';
+                const sizeBottom = document.getElementById('client-size-bottom')?.value.trim() || '';
+                const sizeShoes = document.getElementById('client-size-shoes')?.value.trim() || '';
+                const fit = document.getElementById('client-fit')?.value || '';
+
+                const chest = document.getElementById('client-m-chest')?.value.trim() || '';
+                const waist = document.getElementById('client-m-waist')?.value.trim() || '';
+                const hips = document.getElementById('client-m-hips')?.value.trim() || '';
+                const shoulders = document.getElementById('client-m-shoulders')?.value.trim() || '';
+                const sleeve = document.getElementById('client-m-sleeve')?.value.trim() || '';
+                const inseam = document.getElementById('client-m-inseam')?.value.trim() || '';
+                const mensurationsNotes = document.getElementById('client-mensurations')?.value.trim() || '';
+
+                const preferencesVal = document.getElementById('client-preferences')?.value.trim() || '';
+                const notesVal = document.getElementById('client-notes')?.value.trim() || '';
+
+                // Construction des chaînes lisibles pour les colonnes C, D, E du Google Sheet
+                const contactSummary = [emailVal, phoneVal, instaVal].filter(Boolean).join(' | ');
+                const sizeBadges = [
+                    sizeTop ? `Haut: ${sizeTop}` : '',
+                    sizeBottom ? `Bas: ${sizeBottom}` : '',
+                    sizeShoes ? `Pointure: ${sizeShoes}` : '',
+                    fit ? `Coupe: ${fit}` : ''
+                ].filter(Boolean).join(' | ');
+                const cmSummary = [
+                    chest ? `Poitrine:${chest}cm` : '',
+                    waist ? `Taille:${waist}cm` : '',
+                    hips ? `Hanches:${hips}cm` : '',
+                    shoulders ? `Épaules:${shoulders}cm` : '',
+                    sleeve ? `Bras:${sleeve}cm` : '',
+                    inseam ? `Jambe:${inseam}cm` : ''
+                ].filter(Boolean).join(', ');
+                const fullMensurationsStr = [
+                    sizeBadges ? `[${sizeBadges}]` : '',
+                    cmSummary,
+                    mensurationsNotes
+                ].filter(Boolean).join(' ');
+
+                const fullNotesStr = [
+                    categoryVal && categoryVal !== 'Standard' ? `[${categoryVal}]` : '',
+                    preferencesVal ? `Style: ${preferencesVal}` : '',
+                    notesVal
+                ].filter(Boolean).join(' | ');
+
+                const detailsObj = {
+                    category: categoryVal,
+                    email: emailVal,
+                    phone: phoneVal,
+                    instagram: instaVal,
+                    birthday: birthdayVal,
+                    address: addressVal,
+                    sizeTop,
+                    sizeBottom,
+                    sizeShoes,
+                    fit,
+                    chest,
+                    waist,
+                    hips,
+                    shoulders,
+                    sleeve,
+                    inseam,
+                    mensurations: mensurationsNotes,
+                    preferences: preferencesVal,
+                    notes: notesVal
+                };
+
+                const clientRowValues = [
+                    idVal,
+                    nameVal,
+                    contactSummary,
+                    fullMensurationsStr,
+                    fullNotesStr,
+                    JSON.stringify(detailsObj)
+                ];
+
+                await ensureClientsSheetExists();
+                let saveOk = false;
+                if (editId) {
+                    const existing = state.clients.find(c => c.id === editId);
+                    if (existing && existing.rowIndex) {
+                        saveOk = await googleApiManager.updateRow(
+                            state.currentSpreadsheetId,
+                            `${CLIENTS_SHEET_NAME}!A${existing.rowIndex}:F${existing.rowIndex}`,
+                            clientRowValues
+                        );
+                    } else {
+                        saveOk = await googleApiManager.appendRow(state.currentSpreadsheetId, `${CLIENTS_SHEET_NAME}!A:F`, clientRowValues);
+                    }
+                } else {
+                    saveOk = await googleApiManager.appendRow(state.currentSpreadsheetId, `${CLIENTS_SHEET_NAME}!A:F`, clientRowValues);
+                }
+
+                // Fermeture de la modale et rafraîchissement immédiat de la liste
+                document.getElementById('client-modal').style.display = 'none';
+                clientForm.reset();
+
+                if (saveOk) {
+                    showNotification("Fiche client enregistrée !", "success");
+                } else {
+                    showNotification("Fiche client enregistrée localement.", "info");
+                }
+
+                await loadClientsData();
+                renderPrestationsKanban();
+
+                // Synchronisation automatique vers Brevo en arrière-plan (sans bloquer l'interface)
+                if (brevoManager.isConfigured() && emailVal) {
+                    brevoManager.syncBrevoContact({
+                        id: idVal,
+                        name: nameVal,
+                        email: emailVal,
+                        contact: contactSummary
+                    }).then(synced => {
+                        if (synced) console.log(`Contact ${emailVal} synchronisé sur Brevo.`);
+                    }).catch(err => console.warn("Erreur synchro Brevo:", err));
+                }
+            } catch (err) {
+                console.error("Erreur lors de l'enregistrement du client :", err);
+                showNotification("Erreur lors de l'enregistrement de la fiche client.", "error");
+            } finally {
+                if (submitBtn) {
+                    submitBtn.disabled = false;
+                    submitBtn.innerHTML = origBtnHtml || '<i class="fas fa-save"></i> Enregistrer la fiche client';
+                }
+            }
         });
     }
 }
 
 function renderClientsList() {
-    const tbody = document.getElementById('clients-table-body'); if (!tbody) return;
-    if (state.clients.length === 0) { tbody.innerHTML = '<tr><td colspan="6" style="text-align:center;">Aucun client enregistré.</td></tr>'; return; }
+    const tbody = document.getElementById('clients-table-body');
+    if (!tbody) return;
+    if (!state.clients || state.clients.length === 0) {
+        tbody.innerHTML = '<tr><td colspan="6" style="text-align:center;">Aucun client enregistré.</td></tr>';
+        return;
+    }
+
     tbody.innerHTML = state.clients.map(c => {
         const isChecked = state.selectedClientIds.includes(c.id) ? 'checked' : '';
-        const parsed = brevoManager.parseContact(c.contact);
-        const badges = [
-            parsed.email ? `<span class="contact-badge email" title="${parsed.email}"><i class="fas fa-envelope"></i> ${parsed.email}</span>` : '',
-            parsed.phone ? `<span class="contact-badge sms" title="${parsed.phone}"><i class="fas fa-mobile-alt"></i> ${parsed.phone}</span>` : ''
+        const email = c.email || brevoManager.parseContact(c.contact).email || '';
+        const phone = c.phone || brevoManager.parseContact(c.contact).phone || '';
+
+        let catBadge = '';
+        if (c.category === 'VIP') {
+            catBadge = `<span class="priority-tag priority-Haute" style="margin-left:6px;">⭐ VIP</span>`;
+        } else if (c.category && c.category !== 'Standard') {
+            catBadge = `<span class="priority-tag priority-Moyenne" style="margin-left:6px;">${c.category}</span>`;
+        }
+
+        const contactHtml = [
+            email ? `<span class="contact-badge email" title="${email}"><i class="fas fa-envelope"></i> ${email}</span>` : `<span style="color:var(--gray); font-size:0.8rem;"><i>Pas d'email</i></span>`,
+            phone ? `<span class="contact-badge" style="background:var(--light); color:var(--dark); border:1px solid var(--border-color);"><i class="fas fa-phone"></i> ${phone}</span>` : '',
+            c.instagram ? `<span class="channel-badge instagram" style="padding:3px 7px; font-size:0.75rem;"><i class="fab fa-instagram"></i> ${c.instagram}</span>` : ''
         ].filter(Boolean).join(' ');
 
+        const sizesTags = [
+            c.sizeTop ? `<strong>Haut:</strong> ${c.sizeTop}` : '',
+            c.sizeBottom ? `<strong>Bas:</strong> ${c.sizeBottom}` : '',
+            c.sizeShoes ? `<strong>Pointure:</strong> ${c.sizeShoes}` : '',
+            c.fit ? `<em>(${c.fit})</em>` : ''
+        ].filter(Boolean).join(' &bull; ');
+
+        const cmTags = [
+            c.chest ? `P:${c.chest}` : '',
+            c.waist ? `T:${c.waist}` : '',
+            c.hips ? `H:${c.hips}` : ''
+        ].filter(Boolean).join(' / ');
+
+        let mensurationsDisplay = sizesTags;
+        if (cmTags) mensurationsDisplay += (mensurationsDisplay ? `<br><small style="color:var(--gray);">${cmTags} cm</small>` : `<small>${cmTags} cm</small>`);
+        if (!mensurationsDisplay && c.mensurations) {
+            mensurationsDisplay = c.mensurations.substring(0, 55) + (c.mensurations.length > 55 ? '...' : '');
+        }
+
+        const prefAndNotes = [
+            c.preferences ? `<strong>Style:</strong> ${c.preferences}` : '',
+            c.notes ? c.notes : ''
+        ].filter(Boolean).join(' — ');
+
         return `
-        <tr>
+        <tr onclick="if(!event.target.closest('button') && !event.target.closest('input')) viewClientDetails('${c.id}')" style="cursor:pointer;">
             <td class="text-center">
                 <input type="checkbox" class="client-select-cb" value="${c.id}" ${isChecked} onchange="toggleClientSelection('${c.id}', this.checked)">
             </td>
-            <td><strong>${c.name}</strong></td>
-            <td>${badges || c.contact || '-'}</td>
-            <td>${c.mensurations ? c.mensurations.substring(0, 50) + (c.mensurations.length>50?'...':'') : '-'}</td>
-            <td>${c.notes ? c.notes.substring(0, 40) + '...' : '-'}</td>
-            <td class="text-center">
+            <td>
+                <strong>${c.name}</strong> ${catBadge}
+                ${c.address ? `<div style="font-size:0.78rem; color:var(--gray);"><i class="fas fa-map-marker-alt"></i> ${c.address}</div>` : ''}
+            </td>
+            <td>${contactHtml}</td>
+            <td style="font-size:0.85rem;">${mensurationsDisplay || '-'}</td>
+            <td style="font-size:0.85rem;">${prefAndNotes ? (prefAndNotes.substring(0, 55) + (prefAndNotes.length > 55 ? '...' : '')) : '-'}</td>
+            <td class="text-center" style="white-space:nowrap;">
+                <button class="btn-table-action" style="background-color:var(--primary); color:white;" onclick="viewClientDetails('${c.id}')" title="Voir la fiche complète"><i class="fas fa-eye"></i></button>
+                ${email ? `<button class="btn-table-action" style="background-color:#1565C0; color:white;" onclick="openSingleClientEmail('${c.id}')" title="Envoyer un email"><i class="fas fa-envelope"></i></button>` : ''}
                 <button class="btn-table-action" style="background-color:var(--info); color:white;" onclick="editClient('${c.id}')" title="Modifier"><i class="fas fa-pen"></i></button>
                 <button class="btn-table-action btn-table-cancel" onclick="deleteClient('${c.id}')" title="Supprimer"><i class="fas fa-trash"></i></button>
             </td>
@@ -451,21 +788,143 @@ function updateSelectedClientsCount() {
     }
 }
 
+window.openSingleClientEmail = function(clientId) {
+    state.selectedClientIds = [clientId];
+    renderClientsList();
+    document.getElementById('open-brevo-campaign-btn')?.click();
+};
+
+window.viewClientDetails = function(id) {
+    const c = state.clients.find(x => x.id === id);
+    if (!c) return;
+    const email = c.email || brevoManager.parseContact(c.contact).email || '';
+    const phone = c.phone || brevoManager.parseContact(c.contact).phone || '';
+
+    const clientPrestations = (state.prestations || []).filter(p => p.clientId === c.id);
+    let totalSpentPrestations = 0;
+    clientPrestations.forEach(p => { totalSpentPrestations += parsePrice(p.prix); });
+
+    const prestationsHtml = clientPrestations.length === 0
+        ? '<p style="color:var(--gray); font-size:0.9rem;">Aucune prestation ou personnalisation enregistrée pour ce client.</p>'
+        : `<div style="display:flex; flex-direction:column; gap:8px; margin-top:8px;">` +
+          clientPrestations.map(p => `
+            <div style="display:flex; justify-content:space-between; align-items:center; background:var(--light); padding:8px 12px; border-radius:8px; border:1px solid var(--border-color); font-size:0.88rem;">
+                <div>
+                    <strong>${p.typePrest || 'Prestation'}</strong> — ${p.demande || '-'}
+                    <div style="font-size:0.78rem; color:var(--gray);"><i class="fas fa-calendar"></i> ${p.date || '-'} ${p.modifications ? `| Modifs: ${p.modifications}` : ''}</div>
+                </div>
+                <div style="display:flex; align-items:center; gap:8px;">
+                    <span class="product-category">${p.status}</span>
+                    <strong>${p.prix ? p.prix + ' €' : '-'}</strong>
+                </div>
+            </div>
+          `).join('') + `</div>`;
+
+    document.getElementById('view-client-title').innerHTML = `<i class="fas fa-id-card"></i> ${c.name} <span class="priority-tag priority-Moyenne" style="margin-left:8px;">${c.category || 'Standard'}</span>`;
+    document.getElementById('view-client-body').innerHTML = `
+        <div class="project-detail-section">
+            <div class="project-detail-row">
+                <div class="project-detail-box">
+                    <h5><i class="fas fa-address-card"></i> Coordonnées & Profil</h5>
+                    <p><strong>Email :</strong> ${email ? `<a href="mailto:${email}" style="color:var(--primary);">${email}</a>` : 'Non renseigné'}</p>
+                    <p><strong>Téléphone :</strong> ${phone || 'Non renseigné'}</p>
+                    <p><strong>Instagram :</strong> ${c.instagram || 'Non renseigné'}</p>
+                    <p><strong>Anniversaire :</strong> ${c.birthday || 'Non renseigné'}</p>
+                    <p><strong>Adresse :</strong> ${c.address || 'Non renseignée'}</p>
+                </div>
+                <div class="project-detail-box">
+                    <h5><i class="fas fa-ruler-combined"></i> Tailles & Mensurations</h5>
+                    <div style="display:grid; grid-template-columns: repeat(2, 1fr); gap:6px; margin-bottom:10px; background:var(--light); padding:10px; border-radius:8px;">
+                        <div><strong>Haut :</strong> ${c.sizeTop || '-'}</div>
+                        <div><strong>Bas :</strong> ${c.sizeBottom || '-'}</div>
+                        <div><strong>Pointure :</strong> ${c.sizeShoes || '-'}</div>
+                        <div><strong>Coupe :</strong> ${c.fit || '-'}</div>
+                    </div>
+                    <div style="display:grid; grid-template-columns: repeat(3, 1fr); gap:6px; font-size:0.85rem;">
+                        <div><strong>Poitrine:</strong> ${c.chest ? c.chest + ' cm' : '-'}</div>
+                        <div><strong>Taille:</strong> ${c.waist ? c.waist + ' cm' : '-'}</div>
+                        <div><strong>Hanches:</strong> ${c.hips ? c.hips + ' cm' : '-'}</div>
+                        <div><strong>Épaules:</strong> ${c.shoulders ? c.shoulders + ' cm' : '-'}</div>
+                        <div><strong>Bras:</strong> ${c.sleeve ? c.sleeve + ' cm' : '-'}</div>
+                        <div><strong>Jambe:</strong> ${c.inseam ? c.inseam + ' cm' : '-'}</div>
+                    </div>
+                    ${c.mensurations ? `<p style="margin-top:8px; font-size:0.88rem;"><strong>Notes mesures :</strong> ${c.mensurations}</p>` : ''}
+                </div>
+            </div>
+
+            <div class="project-detail-row">
+                <div class="project-detail-box">
+                    <h5><i class="fas fa-heart"></i> Style & Pièces recherchées (Wishlist)</h5>
+                    <p style="white-space:pre-line;">${c.preferences || 'Aucune préférence renseignée.'}</p>
+                </div>
+                <div class="project-detail-box">
+                    <h5><i class="fas fa-sticky-note"></i> Notes Internes</h5>
+                    <p style="white-space:pre-line;">${c.notes || 'Aucune note interne.'}</p>
+                </div>
+            </div>
+
+            <div class="project-detail-box">
+                <div style="display:flex; justify-content:space-between; align-items:center;">
+                    <h5 style="margin:0;"><i class="fas fa-cut"></i> Historique des Prestations & Sur-Mesure (${clientPrestations.length})</h5>
+                    <span class="roi-metric-badge">Total : ${totalSpentPrestations.toFixed(2)} €</span>
+                </div>
+                ${prestationsHtml}
+            </div>
+        </div>
+    `;
+
+    document.getElementById('view-client-footer').innerHTML = `
+        <button type="button" class="btn btn-secondary" onclick="document.getElementById('view-client-modal').style.display='none'">Fermer</button>
+        ${email ? `<button type="button" class="btn" style="background-color:var(--info);" onclick="document.getElementById('view-client-modal').style.display='none'; openSingleClientEmail('${c.id}');"><i class="fas fa-paper-plane"></i> Envoyer un Email</button>` : ''}
+        <button type="button" class="btn btn-finish" onclick="document.getElementById('view-client-modal').style.display='none'; editClient('${c.id}');"><i class="fas fa-pen"></i> Modifier la fiche</button>
+    `;
+
+    document.getElementById('view-client-modal').style.display = 'block';
+};
+
 window.editClient = function(id) {
-    const c = state.clients.find(x => x.id === id); if(!c) return;
-    document.getElementById('client-edit-id').value = c.id; document.getElementById('client-name').value = c.name; document.getElementById('client-contact').value = c.contact; document.getElementById('client-mensurations').value = c.mensurations; document.getElementById('client-notes').value = c.notes;
+    const c = state.clients.find(x => x.id === id);
+    if (!c) return;
+    document.getElementById('client-edit-id').value = c.id;
+    document.getElementById('client-name').value = c.name || '';
+    document.getElementById('client-category').value = c.category || 'Standard';
+    document.getElementById('client-email').value = c.email || brevoManager.parseContact(c.contact).email || '';
+    document.getElementById('client-phone').value = c.phone || brevoManager.parseContact(c.contact).phone || '';
+    document.getElementById('client-instagram').value = c.instagram || '';
+    document.getElementById('client-birthday').value = c.birthday || '';
+    document.getElementById('client-address').value = c.address || '';
+
+    document.getElementById('client-size-top').value = c.sizeTop || '';
+    document.getElementById('client-size-bottom').value = c.sizeBottom || '';
+    document.getElementById('client-size-shoes').value = c.sizeShoes || '';
+    document.getElementById('client-fit').value = c.fit || '';
+
+    document.getElementById('client-m-chest').value = c.chest || '';
+    document.getElementById('client-m-waist').value = c.waist || '';
+    document.getElementById('client-m-hips').value = c.hips || '';
+    document.getElementById('client-m-shoulders').value = c.shoulders || '';
+    document.getElementById('client-m-sleeve').value = c.sleeve || '';
+    document.getElementById('client-m-inseam').value = c.inseam || '';
+    document.getElementById('client-mensurations').value = c.mensurations || '';
+
+    document.getElementById('client-preferences').value = c.preferences || '';
+    document.getElementById('client-notes').value = c.notes || '';
+
     document.getElementById('client-modal').style.display = 'block';
 };
 
 window.deleteClient = async function(id) {
-    const c = state.clients.find(x => x.id === id); if(!c) return;
-    if (await showFMRConfirm(`Supprimer définitivement le client ${c.name} ?`)) {
-        const sheetDetails = await googleApiManager.getSpreadsheetDetails(state.currentSpreadsheetId); const sheetObj = sheetDetails.sheets.find(s => s.properties.title === CLIENTS_SHEET_NAME);
+    const c = state.clients.find(x => x.id === id);
+    if (!c) return;
+    if (await showFMRConfirm(`Supprimer définitivement la fiche de ${c.name} ?`)) {
+        const sheetDetails = await googleApiManager.getSpreadsheetDetails(state.currentSpreadsheetId);
+        const sheetObj = sheetDetails?.sheets?.find(s => s.properties.title === CLIENTS_SHEET_NAME);
         if (sheetObj) {
             await googleApiManager.deleteRow(state.currentSpreadsheetId, sheetObj.properties.sheetId, c.rowIndex);
             state.selectedClientIds = state.selectedClientIds.filter(cid => cid !== id);
-            showNotification("Client supprimé !", "info");
-            await preloadAllDataInBackground(); renderClientsList(); renderPrestationsKanban();
+            showNotification("Fiche client supprimée !", "info");
+            await loadClientsData();
+            renderPrestationsKanban();
         }
     }
 };
@@ -489,8 +948,9 @@ function setupBrevoEvents() {
             const cfg = brevoManager.getConfig();
             document.getElementById('brevo-api-key').value = cfg.apiKey;
             document.getElementById('brevo-sender-email').value = cfg.senderEmail;
-            document.getElementById('brevo-sender-name').value = cfg.senderName;
-            document.getElementById('brevo-sms-sender').value = cfg.smsSender;
+            document.getElementById('brevo-sender-name').value = cfg.senderName || 'FMR';
+            const listIdInput = document.getElementById('brevo-list-id');
+            if (listIdInput) listIdInput.value = cfg.listId || '';
             document.getElementById('brevo-settings-modal').style.display = 'block';
         });
     }
@@ -502,11 +962,56 @@ function setupBrevoEvents() {
             brevoManager.saveConfig(
                 document.getElementById('brevo-api-key').value,
                 document.getElementById('brevo-sender-email').value,
-                document.getElementById('brevo-sender-name').value,
-                document.getElementById('brevo-sms-sender').value
+                document.getElementById('brevo-sender-name').value || 'FMR',
+                document.getElementById('brevo-list-id')?.value || ''
             );
             document.getElementById('brevo-settings-modal').style.display = 'none';
             showNotification("Configuration Brevo enregistrée !", "success");
+        });
+    }
+
+    // Bouton "Tester l'envoi" dans la modale de configuration Brevo
+    const testEmailBtn = document.getElementById('brevo-test-email-btn');
+    if (testEmailBtn) {
+        testEmailBtn.addEventListener('click', async () => {
+            const apiKey = document.getElementById('brevo-api-key')?.value.trim();
+            const senderEmail = document.getElementById('brevo-sender-email')?.value.trim();
+            const senderName = document.getElementById('brevo-sender-name')?.value.trim() || 'FMR';
+            const listId = document.getElementById('brevo-list-id')?.value.trim() || '';
+
+            if (!apiKey || !senderEmail) {
+                showNotification("Renseignez d'abord la Clé API et l'Email Expéditeur.", "error");
+                return;
+            }
+            brevoManager.saveConfig(apiKey, senderEmail, senderName, listId);
+            testEmailBtn.disabled = true;
+            testEmailBtn.innerHTML = '<i class="fas fa-circle-notch fa-spin"></i> Test en cours...';
+            try {
+                await brevoManager.sendEmail(
+                    senderEmail,
+                    senderName,
+                    "Test de connexion Brevo - FMR",
+                    "Bonjour,\n\nVotre configuration Brevo pour FMR est parfaitement opérationnelle !\n\nFMR"
+                );
+                showNotification(`Email de test envoyé avec succès à ${senderEmail} !`, "success");
+            } catch (err) {
+                showNotification(`Échec du test Brevo : ${err.message}`, "error");
+            } finally {
+                testEmailBtn.disabled = false;
+                testEmailBtn.innerHTML = `<i class="fas fa-vial"></i> Tester l'envoi`;
+            }
+        });
+    }
+
+    // Sélecteur de modèle prédéfini dans la modale Message Groupé
+    const tplSelect = document.getElementById('brevo-campaign-template');
+    if (tplSelect) {
+        tplSelect.addEventListener('change', (e) => {
+            const tpl = BREVO_CAMPAIGN_TEMPLATES[e.target.value];
+            if (tpl) {
+                document.getElementById('brevo-campaign-subject').value = tpl.subject;
+                document.getElementById('brevo-campaign-message').value = tpl.message;
+            }
         });
     }
 
@@ -514,35 +1019,20 @@ function setupBrevoEvents() {
     if (campaignBtn) {
         campaignBtn.addEventListener('click', () => {
             if (!brevoManager.isConfigured()) {
-                showNotification("Veuillez d'abord configurer votre clé API Brevo.", "info");
+                showNotification("Veuillez d'abord configurer votre clé API et email expéditeur Brevo.", "info");
                 document.getElementById('open-brevo-settings-btn')?.click();
                 return;
             }
             if (state.selectedClientIds.length === 0) {
-                showNotification("Sélectionnez au moins un client dans le répertoire.", "error");
+                showNotification("Cochez au moins un client dans le répertoire.", "error");
                 return;
             }
             const selectedClients = state.clients.filter(c => state.selectedClientIds.includes(c.id));
+            const withEmailCount = selectedClients.filter(c => (c.email || brevoManager.parseContact(c.contact).email)).length;
             document.getElementById('brevo-campaign-recipients-info').innerHTML = 
-                `<i class="fas fa-users" style="color:var(--primary);"></i> <strong>${selectedClients.length} client(s) sélectionné(s) :</strong> ` +
+                `<i class="fas fa-users" style="color:var(--primary);"></i> <strong>${selectedClients.length} client(s) sélectionné(s) (${withEmailCount} avec email) :</strong> ` +
                 selectedClients.map(c => c.name).join(', ');
             document.getElementById('brevo-campaign-modal').style.display = 'block';
-        });
-    }
-
-    const channelSelect = document.getElementById('brevo-campaign-channel');
-    if (channelSelect) {
-        channelSelect.addEventListener('change', (e) => {
-            const subjGroup = document.getElementById('brevo-campaign-subject-group');
-            if (subjGroup) subjGroup.style.display = (e.target.value === 'sms') ? 'none' : 'block';
-        });
-    }
-
-    const notifChannelSelect = document.getElementById('notif-prest-channel');
-    if (notifChannelSelect) {
-        notifChannelSelect.addEventListener('change', (e) => {
-            const subjGroup = document.getElementById('notif-prest-subject-group');
-            if (subjGroup) subjGroup.style.display = (e.target.value === 'sms') ? 'none' : 'block';
         });
     }
 
@@ -550,37 +1040,63 @@ function setupBrevoEvents() {
     if (campaignForm) {
         campaignForm.addEventListener('submit', async (e) => {
             e.preventDefault();
-            const channel = document.getElementById('brevo-campaign-channel').value;
-            const subject = document.getElementById('brevo-campaign-subject').value || 'Actualité Backroom by FMR';
+            const submitBtn = document.getElementById('brevo-campaign-submit-btn') || campaignForm.querySelector('button[type="submit"]');
+            const origBtnHtml = submitBtn ? submitBtn.innerHTML : '';
+            if (submitBtn) {
+                submitBtn.disabled = true;
+                submitBtn.innerHTML = '<i class="fas fa-circle-notch fa-spin"></i> Envoi en cours...';
+            }
+
+            const subject = document.getElementById('brevo-campaign-subject').value.trim() || 'Actualité FMR';
             const rawMessage = document.getElementById('brevo-campaign-message').value;
             const selectedClients = state.clients.filter(c => state.selectedClientIds.includes(c.id));
 
             let sentCount = 0;
             let errorCount = 0;
-            showNotification(`Envoi en cours à ${selectedClients.length} client(s)...`, "info");
+            let lastErrorMsg = '';
+            showNotification(`Envoi de l'email en cours à ${selectedClients.length} client(s)...`, "info");
 
             for (const client of selectedClients) {
-                const { email, phone } = brevoManager.parseContact(client.contact);
+                const email = (client.email || brevoManager.parseContact(client.contact).email || '').trim();
+                if (!email) {
+                    errorCount++;
+                    lastErrorMsg = `Pas d'adresse email pour ${client.name}`;
+                    continue;
+                }
+
                 const personalizedMsg = rawMessage.replace(/\{nom\}/gi, client.name);
 
                 try {
-                    if ((channel === 'email' || channel === 'both') && email) {
-                        await brevoManager.sendEmail(email, client.name, subject, personalizedMsg);
-                        sentCount++;
+                    // Synchronise le contact dans Brevo s'il n'y est pas encore
+                    const exists = await brevoManager.checkContactExists(email);
+                    if (!exists) {
+                        await brevoManager.syncBrevoContact({ ...client, email });
                     }
-                    if ((channel === 'sms' || channel === 'both') && phone) {
-                        await brevoManager.sendSMS(phone, personalizedMsg);
-                        sentCount++;
-                    }
+                    // Envoie l'email
+                    await brevoManager.sendEmail(email, client.name, subject, personalizedMsg);
+                    sentCount++;
                 } catch (err) {
-                    console.error(`Erreur d'envoi pour ${client.name}:`, err);
+                    console.error(`Erreur d'envoi pour ${client.name} (${email}):`, err);
                     errorCount++;
+                    lastErrorMsg = err.message || 'Erreur API Brevo';
                 }
             }
 
-            document.getElementById('brevo-campaign-modal').style.display = 'none';
-            campaignForm.reset();
-            showNotification(`Campagne terminée : ${sentCount} envoi(s) réussi(s)${errorCount > 0 ? `, ${errorCount} échec(s)` : ''} !`, errorCount > 0 ? "info" : "success");
+            if (submitBtn) {
+                submitBtn.disabled = false;
+                submitBtn.innerHTML = origBtnHtml || `<i class="fas fa-paper-plane"></i> Envoyer l'email`;
+            }
+
+            if (sentCount > 0) {
+                document.getElementById('brevo-campaign-modal').style.display = 'none';
+                campaignForm.reset();
+                showNotification(
+                    `${sentCount} email(s) envoyé(s) avec succès${errorCount > 0 ? ` (${errorCount} échec(s) : ${lastErrorMsg})` : ''} !`,
+                    errorCount > 0 ? "info" : "success"
+                );
+            } else {
+                showNotification(`Aucun email n'a pu être envoyé. Motif : ${lastErrorMsg || 'Vérifiez vos paramètres Brevo'}`, "error");
+            }
         });
     }
 
@@ -588,34 +1104,39 @@ function setupBrevoEvents() {
     if (notifForm) {
         notifForm.addEventListener('submit', async (e) => {
             e.preventDefault();
+            const submitBtn = document.getElementById('notif-prest-submit-btn') || notifForm.querySelector('button[type="submit"]');
+            const origBtnHtml = submitBtn ? submitBtn.innerHTML : '';
+            if (submitBtn) {
+                submitBtn.disabled = true;
+                submitBtn.innerHTML = '<i class="fas fa-circle-notch fa-spin"></i> Envoi...';
+            }
+
             const clientId = document.getElementById('notif-prest-client-id').value;
             const client = state.clients.find(c => c.id === clientId);
-            if (!client) return;
+            if (!client) {
+                if (submitBtn) { submitBtn.disabled = false; submitBtn.innerHTML = origBtnHtml; }
+                return;
+            }
 
-            const { email, phone } = brevoManager.parseContact(client.contact);
-            const channel = document.getElementById('notif-prest-channel').value;
-            const subject = document.getElementById('notif-prest-subject').value || 'Votre pièce personnalisée est prête ! - Backroom by FMR';
+            const email = (client.email || brevoManager.parseContact(client.contact).email || '').trim();
+            const subject = document.getElementById('notif-prest-subject').value.trim() || 'Votre pièce personnalisée est prête ! - FMR';
             const message = document.getElementById('notif-prest-message').value;
 
             try {
-                let sent = false;
-                if ((channel === 'email' || channel === 'both') && email) {
-                    await brevoManager.sendEmail(email, client.name, subject, message);
-                    sent = true;
+                if (!email) {
+                    throw new Error(`Aucune adresse email renseignée sur la fiche de ${client.name}.`);
                 }
-                if ((channel === 'sms' || channel === 'both') && phone) {
-                    await brevoManager.sendSMS(phone, message);
-                    sent = true;
-                }
-                if (sent) {
-                    showNotification(`Notification envoyée avec succès à ${client.name} !`, "success");
-                } else {
-                    showNotification(`Aucune coordonnée valide (${channel}) trouvée pour ${client.name}.`, "error");
-                }
+                await brevoManager.sendEmail(email, client.name, subject, message);
+                showNotification(`Email de notification envoyé avec succès à ${client.name} (${email}) !`, "success");
+                document.getElementById('brevo-prestation-done-modal').style.display = 'none';
             } catch (err) {
-                showNotification(`Erreur Brevo : ${err.message}`, "error");
+                showNotification(`Erreur d'envoi Brevo : ${err.message}`, "error");
+            } finally {
+                if (submitBtn) {
+                    submitBtn.disabled = false;
+                    submitBtn.innerHTML = origBtnHtml || `<i class="fas fa-paper-plane"></i> Envoyer l'email`;
+                }
             }
-            document.getElementById('brevo-prestation-done-modal').style.display = 'none';
         });
     }
 }
@@ -627,31 +1148,26 @@ window.triggerPrestationFinishedNotification = function(prestOrId) {
     if (!client) return;
 
     if (!brevoManager.isConfigured()) {
-        showNotification("Prestation terminée ! (Configurez Brevo pour notifier le client par mail/SMS)", "info");
+        showNotification("Prestation terminée ! (Configurez Brevo pour notifier le client par email)", "info");
         return;
     }
 
-    const { email, phone } = brevoManager.parseContact(client.contact);
-    if (!email && !phone) {
-        showNotification(`Prestation terminée, mais ${client.name} n'a ni email ni téléphone valide renseigné.`, "info");
+    const email = (client.email || brevoManager.parseContact(client.contact).email || '').trim();
+    if (!email) {
+        showNotification(`Prestation terminée, mais ${client.name} n'a pas d'adresse email renseignée sur sa fiche.`, "info");
         return;
     }
 
     document.getElementById('notif-prest-client-id').value = client.id;
     document.getElementById('notif-prest-client-summary').innerHTML = `
         <strong>Client :</strong> ${client.name}<br>
-        <strong>Coordonnées détectées :</strong> ${email ? `📧 ${email}` : ''} ${phone ? `📱 ${phone}` : ''}<br>
+        <strong>Email destinataire :</strong> 📧 ${email}<br>
         <strong>Prestation :</strong> ${prest.typePrest || 'Prestation'} - ${prest.demande || ''}
     `;
 
-    const channelSel = document.getElementById('notif-prest-channel');
-    if (email && phone) channelSel.value = 'both';
-    else if (email) channelSel.value = 'email';
-    else if (phone) channelSel.value = 'sms';
-    channelSel.dispatchEvent(new Event('change'));
-
+    document.getElementById('notif-prest-subject').value = 'Votre pièce personnalisée est prête ! - FMR';
     document.getElementById('notif-prest-message').value = 
-        `Bonjour ${client.name},\n\nBonne nouvelle ! Votre ${(prest.typePrest || 'prestation').toLowerCase()} (${prest.demande || ''}) est terminée et vous attend chez Backroom by FMR.\n\nÀ très vite en boutique !`;
+        `Bonjour ${client.name},\n\nBonne nouvelle ! Votre ${(prest.typePrest || 'prestation').toLowerCase()} (${prest.demande || ''}) est terminée et vous attend chez FMR.\n\nÀ très vite en boutique !\n\nFMR`;
 
     document.getElementById('brevo-prestation-done-modal').style.display = 'block';
 };
@@ -759,7 +1275,7 @@ function renderPrestationsKanban() {
                 let imgHtml = p.photoPiece ? `<img src="${convertDriveImage(p.photoPiece)}" style="width:100%; height:120px; object-fit:cover; border-radius:6px; margin-bottom:8px;" alt="Pièce originale">` : '';
                 customHtml = `<div style="background:var(--light); padding:8px; border-radius:6px; margin-top:8px; border: 1px dashed var(--border-color); font-size:0.8rem;">${imgHtml}<strong style="color:var(--secondary);"><i class="fas fa-cut"></i> ${p.typePrest}</strong>${p.modifications ? `<div style="margin-top:4px;"><strong>Modifs:</strong> ${p.modifications}</div>` : ''}${p.mesures ? `<div style="margin-top:4px;"><strong>Mesures:</strong> ${p.mesures}</div>` : ''}</div>`;
             }
-            card.innerHTML = `<div style="display:flex; justify-content:space-between; align-items:center;"><div class="kanban-card-title"><i class="fas fa-user-circle"></i> ${clientName}</div><span class="priority-tag priority-Moyenne">${p.prix ? p.prix+'€' : '-'}</span></div><div style="display:flex; justify-content:space-between; align-items:center; margin-top:4px;"><div style="font-size:0.8rem; color:var(--gray);"><i class="fas fa-calendar"></i> ${p.date}</div>${paiementBadge}</div><div style="font-size:0.85rem; color:var(--dark); font-weight:600; margin-top:8px;">${p.demande}</div>${customHtml}${p.avancement ? `<div style="font-size:0.8rem; background:var(--light); padding:6px; border-radius:6px; margin-top:6px;"><i>Avancement :</i> ${p.avancement}</div>` : ''}<div style="display:flex; justify-content:flex-end; gap:6px; margin-top:5px; border-top:1px solid var(--border-color); padding-top:8px;"><button class="btn" onclick="triggerPrestationFinishedNotification('${p.id}')" style="padding:4px 8px; font-size:11px; background-color:var(--info);" title="Notifier le client (Mail/SMS)"><i class="fas fa-bell"></i></button><button class="btn btn-secondary" onclick="editPrestation('${p.id}')" style="padding:4px 8px; font-size:11px;" title="Modifier"><i class="fas fa-pen"></i></button><button class="btn btn-secondary" onclick="deletePrestation('${p.id}')" style="padding:4px 8px; font-size:11px;" title="Supprimer"><i class="fas fa-trash"></i></button></div>`;
+            card.innerHTML = `<div style="display:flex; justify-content:space-between; align-items:center;"><div class="kanban-card-title"><i class="fas fa-user-circle"></i> ${clientName}</div><span class="priority-tag priority-Moyenne">${p.prix ? p.prix+'€' : '-'}</span></div><div style="display:flex; justify-content:space-between; align-items:center; margin-top:4px;"><div style="font-size:0.8rem; color:var(--gray);"><i class="fas fa-calendar"></i> ${p.date}</div>${paiementBadge}</div><div style="font-size:0.85rem; color:var(--dark); font-weight:600; margin-top:8px;">${p.demande}</div>${customHtml}${p.avancement ? `<div style="font-size:0.8rem; background:var(--light); padding:6px; border-radius:6px; margin-top:6px;"><i>Avancement :</i> ${p.avancement}</div>` : ''}<div style="display:flex; justify-content:flex-end; gap:6px; margin-top:5px; border-top:1px solid var(--border-color); padding-top:8px;"><button class="btn" onclick="triggerPrestationFinishedNotification('${p.id}')" style="padding:4px 8px; font-size:11px; background-color:var(--info);" title="Notifier le client par Email"><i class="fas fa-envelope"></i></button><button class="btn btn-secondary" onclick="editPrestation('${p.id}')" style="padding:4px 8px; font-size:11px;" title="Modifier"><i class="fas fa-pen"></i></button><button class="btn btn-secondary" onclick="deletePrestation('${p.id}')" style="padding:4px 8px; font-size:11px;" title="Supprimer"><i class="fas fa-trash"></i></button></div>`;
             col.appendChild(card);
         }
     });
@@ -1732,7 +2248,7 @@ async function preloadAllDataInBackground() {
         await ensureComptaSheetExists(); const comptaRaw = await googleApiManager.getSheetData(state.currentSpreadsheetId, `${COMPTA_SHEET_NAME}!A:L`); state.comptaRawRows = (comptaRaw && comptaRaw.length >= 2) ? comptaRaw.slice(1).map((r, idx) => ({ ...r, rowIndex: idx + 2 })) : [];
         await ensureExpensesSheetExists(); const expensesRaw = await googleApiManager.getSheetData(state.currentSpreadsheetId, `${EXPENSES_SHEET_NAME}!A:I`); state.expensesRawRows = (expensesRaw && expensesRaw.length >= 2) ? expensesRaw.slice(1).map((r, idx) => ({ id: r[0] || Date.now().toString(), date: r[1] || '', cat: r[2] || 'Autre', desc: r[3] || 'Charge', ttc: parseFloat(r[4]) || 0, ht: parseFloat(r[5]) || 0, tva: parseFloat(r[6]) || 0, payment: r[7] || 'Carte', projectId: r[8] || '', rowIndex: idx + 2 })) : [];
         await ensureProjectsSheetExists(); const projectsRaw = await googleApiManager.getSheetData(state.currentSpreadsheetId, `${PROJECTS_SHEET_NAME}!A:N`); state.projects = (projectsRaw && projectsRaw.length >= 2) ? projectsRaw.slice(1).map((r, idx) => ({ id: r[0] || Date.now().toString(), name: r[1] || 'Sans nom', start: r[2] || '', end: r[3] || '', status: r[4] || "Idée", desc: r[5] || '', channels: r[6] ? r[6].split(',').map(s => s.trim()).filter(Boolean) : [], budgetAds: r[7] || "0", budgetProd: r[8] || "0", driveLink: r[9] || "", plan: r[10] || "", checklist: r[11] ? JSON.parse(r[11]) : [], priority: r[12] || "Moyenne", trelloLink: r[13] || "", rowIndex: idx + 2 })) : [];
-        await ensureClientsSheetExists(); const clientsRaw = await googleApiManager.getSheetData(state.currentSpreadsheetId, `${CLIENTS_SHEET_NAME}!A:E`); state.clients = (clientsRaw && clientsRaw.length >= 2) ? clientsRaw.slice(1).map((r, i) => ({ id: r[0], name: r[1], contact: r[2], mensurations: r[3], notes: r[4], rowIndex: i+2 })) : [];
+        await ensureClientsSheetExists(); const clientsRaw = await googleApiManager.getSheetData(state.currentSpreadsheetId, `${CLIENTS_SHEET_NAME}!A:F`); state.clients = (clientsRaw && clientsRaw.length >= 2) ? clientsRaw.slice(1).filter(r => r && r.some(c => c && String(c).trim() !== '')).map((r, i) => mapClientRow(r, i)) : [];
         await ensurePrestationsSheetExists(); const prestRaw = await googleApiManager.getSheetData(state.currentSpreadsheetId, `${PRESTATIONS_SHEET_NAME}!A:L`); state.prestations = (prestRaw && prestRaw.length >= 2) ? prestRaw.slice(1).map((r, i) => ({ id: r[0], clientId: r[1], date: r[2], demande: r[3], status: r[4]||'À traiter', prix: r[5], avancement: r[6], paiement: r[7]||'Non payé', typePrest: r[8]||'Standard', photoPiece: r[9]||'', modifications: r[10]||'', mesures: r[11]||'', rowIndex: i+2 })) : [];
         await ensureAgendaSheetExists(); const agendaRaw = await googleApiManager.getSheetData(state.currentSpreadsheetId, `${AGENDA_SHEET_NAME}!A:F`); state.agenda = (agendaRaw && agendaRaw.length >= 2) ? agendaRaw.slice(1).map((r, i) => ({ id: r[0], title: r[1], start: r[2], end: r[3], type: r[4], desc: r[5], rowIndex: i+2 })) : [];
         

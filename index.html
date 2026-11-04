@@ -200,10 +200,10 @@
                                     <th style="width: 40px; text-align: center;">
                                         <input type="checkbox" id="select-all-clients" title="Tout sélectionner">
                                     </th>
-                                    <th>Nom du Client</th>
-                                    <th>Contact (Email / Tél)</th>
-                                    <th>Mensurations & Tailles</th>
-                                    <th>Notes additionnelles</th>
+                                    <th>Client & Statut</th>
+                                    <th>Email & Coordonnées</th>
+                                    <th>Tailles & Mensurations</th>
+                                    <th>Préférences & Notes</th>
                                     <th class="text-center">Actions</th>
                                 </tr>
                             </thead>
@@ -601,37 +601,160 @@
         </div>
     </div>
 
-    <!-- MODAL CLIENT -->
+    <!-- MODAL CLIENT (FICHE COMPLÈTE) -->
     <div class="modal" id="client-modal">
-        <div class="modal-content">
+        <div class="modal-content modal-lg">
             <div class="modal-header">
-                <h3><i class="fas fa-user"></i> Profil Client</h3>
+                <h3><i class="fas fa-id-card"></i> Fiche Client FMR</h3>
                 <button class="close" type="button">&times;</button>
             </div>
             <div class="modal-body">
                 <form id="client-form">
                     <input type="hidden" id="client-edit-id">
-                    <div class="form-group">
-                        <label for="client-name">Nom du Client *</label>
-                        <input type="text" id="client-name" required placeholder="Ex: Jean Dupont">
+                    <input type="hidden" id="client-contact">
+
+                    <h4 style="margin: 0 0 10px; color:var(--secondary); border-bottom:1px solid var(--border-color); padding-bottom:6px;">
+                        <i class="fas fa-user-tag"></i> Identité & Coordonnées
+                    </h4>
+                    <div class="dynamic-fields-grid" style="margin-top:10px;">
+                        <div class="form-group">
+                            <label for="client-name">Nom & Prénom *</label>
+                            <input type="text" id="client-name" required placeholder="Ex: Jean Dupont">
+                        </div>
+                        <div class="form-group">
+                            <label for="client-category">Statut / Catégorie</label>
+                            <select id="client-category">
+                                <option value="Standard">Client Standard</option>
+                                <option value="VIP">⭐ Client VIP / Fidèle</option>
+                                <option value="Sur-mesure">✂️ Client Sur-Mesure / Perso</option>
+                                <option value="Dépositaire">🤝 Dépositaire / Créateur</option>
+                                <option value="Presse / Styliste">📸 Presse / Styliste / Influence</option>
+                            </select>
+                        </div>
+                        <div class="form-group">
+                            <label for="client-email"><i class="fas fa-envelope"></i> Email (Synchronisé Brevo)</label>
+                            <input type="email" id="client-email" placeholder="client@email.com">
+                        </div>
+                        <div class="form-group">
+                            <label for="client-phone"><i class="fas fa-phone"></i> Téléphone</label>
+                            <input type="text" id="client-phone" placeholder="Ex: 06 12 34 56 78">
+                        </div>
+                        <div class="form-group">
+                            <label for="client-instagram"><i class="fab fa-instagram"></i> Instagram / Réseau</label>
+                            <input type="text" id="client-instagram" placeholder="Ex: @jeandupont">
+                        </div>
+                        <div class="form-group">
+                            <label for="client-birthday"><i class="fas fa-birthday-cake"></i> Date de naissance</label>
+                            <input type="date" id="client-birthday">
+                        </div>
+                        <div class="form-group" style="grid-column: 1 / -1;">
+                            <label for="client-address"><i class="fas fa-map-marker-alt"></i> Adresse postale / Ville</label>
+                            <input type="text" id="client-address" placeholder="Rue, Code Postal, Ville...">
+                        </div>
                     </div>
-                    <div class="form-group">
-                        <label for="client-contact">Contact (Email ou Téléphone)</label>
-                        <input type="text" id="client-contact" placeholder="Email / Tél">
+
+                    <h4 style="margin: 22px 0 10px; color:var(--secondary); border-bottom:1px solid var(--border-color); padding-bottom:6px;">
+                        <i class="fas fa-ruler-combined"></i> Tailles & Mensurations Sur-Mesure
+                    </h4>
+                    <div class="dynamic-fields-grid" style="margin-top:10px; grid-template-columns: repeat(auto-fill, minmax(180px, 1fr));">
+                        <div class="form-group">
+                            <label for="client-size-top">Taille Haut</label>
+                            <select id="client-size-top">
+                                <option value="">-- Non renseigné --</option>
+                                <option value="XXS">XXS</option>
+                                <option value="XS">XS</option>
+                                <option value="S">S</option>
+                                <option value="M">M</option>
+                                <option value="L">L</option>
+                                <option value="XL">XL</option>
+                                <option value="XXL">XXL</option>
+                                <option value="Sur-mesure">Sur-mesure</option>
+                            </select>
+                        </div>
+                        <div class="form-group">
+                            <label for="client-size-bottom">Taille Bas / Pantalon</label>
+                            <input type="text" id="client-size-bottom" placeholder="Ex: 38, 40, W32...">
+                        </div>
+                        <div class="form-group">
+                            <label for="client-size-shoes">Pointure</label>
+                            <input type="text" id="client-size-shoes" placeholder="Ex: 39, 42...">
+                        </div>
+                        <div class="form-group">
+                            <label for="client-fit">Coupe préférée</label>
+                            <select id="client-fit">
+                                <option value="">-- Non renseigné --</option>
+                                <option value="Oversize / Boxy">Oversize / Boxy</option>
+                                <option value="Regular / Droite">Regular / Droite</option>
+                                <option value="Ajustée / Slim">Ajustée / Slim</option>
+                                <option value="Crop">Crop</option>
+                            </select>
+                        </div>
                     </div>
-                    <div class="form-group">
-                        <label for="client-mensurations">Mensurations & Tailles</label>
-                        <textarea id="client-mensurations" rows="3" placeholder="Haut: M, Bas: 40, Tour de poitrine: 90cm..."></textarea>
+
+                    <div class="dynamic-fields-grid" style="margin-top:12px; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); background:var(--white); padding:15px; border-radius:8px; border:1px dashed var(--border-color);">
+                        <div class="form-group">
+                            <label for="client-m-chest" style="font-size:0.85rem;">Poitrine (cm)</label>
+                            <input type="text" id="client-m-chest" placeholder="Ex: 96">
+                        </div>
+                        <div class="form-group">
+                            <label for="client-m-waist" style="font-size:0.85rem;">Taille (cm)</label>
+                            <input type="text" id="client-m-waist" placeholder="Ex: 78">
+                        </div>
+                        <div class="form-group">
+                            <label for="client-m-hips" style="font-size:0.85rem;">Hanches (cm)</label>
+                            <input type="text" id="client-m-hips" placeholder="Ex: 98">
+                        </div>
+                        <div class="form-group">
+                            <label for="client-m-shoulders" style="font-size:0.85rem;">Épaules / Carrure</label>
+                            <input type="text" id="client-m-shoulders" placeholder="Ex: 45">
+                        </div>
+                        <div class="form-group">
+                            <label for="client-m-sleeve" style="font-size:0.85rem;">Bras / Manche</label>
+                            <input type="text" id="client-m-sleeve" placeholder="Ex: 64">
+                        </div>
+                        <div class="form-group">
+                            <label for="client-m-inseam" style="font-size:0.85rem;">Entrejambe</label>
+                            <input type="text" id="client-m-inseam" placeholder="Ex: 80">
+                        </div>
+                        <div class="form-group" style="grid-column: 1 / -1;">
+                            <label for="client-mensurations" style="font-size:0.85rem;">Notes morphologie / Autres mesures spécifiques</label>
+                            <textarea id="client-mensurations" rows="2" placeholder="Ex: Tour de cou 39cm, longueur veste souhaitée 68cm..."></textarea>
+                        </div>
                     </div>
-                    <div class="form-group">
-                        <label for="client-notes">Notes / Préférences</label>
-                        <textarea id="client-notes" rows="2" placeholder="Préfère les coupes oversize, aime le vintage années 90..."></textarea>
+
+                    <h4 style="margin: 22px 0 10px; color:var(--secondary); border-bottom:1px solid var(--border-color); padding-bottom:6px;">
+                        <i class="fas fa-heart"></i> Préférences, Style & Notes
+                    </h4>
+                    <div class="dynamic-fields-grid" style="margin-top:10px;">
+                        <div class="form-group">
+                            <label for="client-preferences">Style, Marques & Pièces recherchées (Wishlist)</label>
+                            <textarea id="client-preferences" rows="2" placeholder="Ex: Recherche cuir vintage noir, fan de denim japonais, aime les pièces upcyclées..."></textarea>
+                        </div>
+                        <div class="form-group">
+                            <label for="client-notes">Notes internes & Historique</label>
+                            <textarea id="client-notes" rows="2" placeholder="Informations complémentaires, remises accordées, habitudes d'achat..."></textarea>
+                        </div>
                     </div>
-                    <div class="modal-footer">
+
+                    <div class="modal-footer" style="margin-top:15px;">
                         <button type="button" class="btn btn-secondary close-modal-btn">Annuler</button>
-                        <button type="submit" class="btn btn-finish">Enregistrer</button>
+                        <button type="submit" class="btn btn-finish" id="client-submit-btn"><i class="fas fa-save"></i> Enregistrer la fiche client</button>
                     </div>
                 </form>
+            </div>
+        </div>
+    </div>
+
+    <!-- MODAL CONSULTATION FICHE CLIENT 360° -->
+    <div class="modal" id="view-client-modal">
+        <div class="modal-content modal-lg">
+            <div class="modal-header">
+                <h3 id="view-client-title"><i class="fas fa-id-card"></i> Fiche Client</h3>
+                <button class="close" type="button">&times;</button>
+            </div>
+            <div class="modal-body" id="view-client-body"></div>
+            <div class="modal-footer" id="view-client-footer">
+                <button type="button" class="btn btn-secondary close-modal-btn">Fermer</button>
             </div>
         </div>
     </div>
@@ -1207,7 +1330,7 @@
     <div class="modal" id="brevo-settings-modal">
         <div class="modal-content">
             <div class="modal-header">
-                <h3><i class="fas fa-key"></i> Configuration API Brevo</h3>
+                <h3><i class="fas fa-key"></i> Configuration Email Brevo</h3>
                 <button class="close" type="button">&times;</button>
             </div>
             <div class="modal-body">
@@ -1215,63 +1338,68 @@
                     <div class="form-group">
                         <label for="brevo-api-key">Clé API Brevo (v3) *</label>
                         <input type="password" id="brevo-api-key" required placeholder="xkeysib-...">
-                        <small style="color:var(--gray); font-size:0.8rem; display:block; margin-top:4px;">Disponible dans Brevo &rarr; SMTP &amp; API &rarr; Clés API</small>
+                        <small style="color:var(--gray); font-size:0.8rem; display:block; margin-top:4px;">Disponible dans Brevo &rarr; SMTP &amp; API &rarr; Clés API (doit commencer par xkeysib-)</small>
                     </div>
                     <div class="form-group">
-                        <label for="brevo-sender-email">Email Expéditeur (validé sur Brevo) *</label>
-                        <input type="email" id="brevo-sender-email" required placeholder="contact@backroom-fmr.fr">
+                        <label for="brevo-sender-email">Email Expéditeur (validé dans Brevo) *</label>
+                        <input type="email" id="brevo-sender-email" required placeholder="contact@fmr.fr">
+                        <small style="color:var(--gray); font-size:0.8rem; display:block; margin-top:4px;">Attention : cette adresse doit être vérifiée dans Brevo &rarr; Expéditeurs &amp; IP</small>
                     </div>
                     <div class="form-group">
                         <label for="brevo-sender-name">Nom Expéditeur Email *</label>
-                        <input type="text" id="brevo-sender-name" required placeholder="Backroom by FMR">
+                        <input type="text" id="brevo-sender-name" required placeholder="FMR" value="FMR">
                     </div>
                     <div class="form-group">
-                        <label for="brevo-sms-sender">Nom Expéditeur SMS (max 11 caractères) *</label>
-                        <input type="text" id="brevo-sms-sender" maxlength="11" required placeholder="BackroomFMR">
+                        <label for="brevo-list-id">ID de Liste Contacts Brevo (Optionnel)</label>
+                        <input type="number" id="brevo-list-id" placeholder="Ex: 2 (laisser vide pour la base globale)">
                     </div>
-                    <div class="modal-footer">
-                        <button type="button" class="btn btn-secondary close-modal-btn">Annuler</button>
-                        <button type="submit" class="btn btn-finish">Sauvegarder</button>
+                    <div class="modal-footer" style="justify-content: space-between; flex-wrap: wrap;">
+                        <button type="button" class="btn" id="brevo-test-email-btn" style="background-color: var(--info);"><i class="fas fa-vial"></i> Tester l'envoi</button>
+                        <div style="display:flex; gap:10px;">
+                            <button type="button" class="btn btn-secondary close-modal-btn">Annuler</button>
+                            <button type="submit" class="btn btn-finish">Sauvegarder</button>
+                        </div>
                     </div>
                 </form>
             </div>
         </div>
     </div>
 
-    <!-- MODAL ENVOI GROUPÉ (ÉVÉNEMENTS / CAMPAGNES) -->
+    <!-- MODAL ENVOI EMAIL GROUPÉ (ÉVÉNEMENTS / CAMPAGNES) -->
     <div class="modal" id="brevo-campaign-modal">
         <div class="modal-content modal-lg">
             <div class="modal-header">
-                <h3><i class="fas fa-bullhorn"></i> Envoyer un Message Groupé aux Clients</h3>
+                <h3><i class="fas fa-envelope-open-text"></i> Envoyer un Email aux Clients Sélectionnés</h3>
                 <button class="close" type="button">&times;</button>
             </div>
             <div class="modal-body">
                 <form id="brevo-campaign-form">
                     <div id="brevo-campaign-recipients-info" style="padding:12px; background:var(--white); border:1px solid var(--border-color); border-radius:8px; margin-bottom:15px; font-weight:600;"></div>
 
-                    <div class="dynamic-fields-grid">
+                    <div class="dynamic-fields-grid" style="margin-top:0;">
                         <div class="form-group">
-                            <label for="brevo-campaign-channel">Canal d'envoi *</label>
-                            <select id="brevo-campaign-channel" required>
-                                <option value="email">📧 Email uniquement</option>
-                                <option value="sms">📱 SMS uniquement</option>
-                                <option value="both">📧 + 📱 Email &amp; SMS</option>
+                            <label for="brevo-campaign-template"><i class="fas fa-magic"></i> Modèle de message prédéfini</label>
+                            <select id="brevo-campaign-template">
+                                <option value="">-- Message libre --</option>
+                                <option value="evenement">🥂 Invitation Événement / Soirée Privée FMR</option>
+                                <option value="capsule">🔥 Lancement Nouvelle Capsule / Drop FMR</option>
+                                <option value="vente_privee">⭐ Vente Privée / Offre Privilège FMR</option>
                             </select>
                         </div>
                         <div class="form-group" id="brevo-campaign-subject-group">
                             <label for="brevo-campaign-subject">Objet de l'Email *</label>
-                            <input type="text" id="brevo-campaign-subject" placeholder="Ex: Invitation Soirée Privée Backroom by FMR">
+                            <input type="text" id="brevo-campaign-subject" required placeholder="Ex: Invitation Soirée Privée - FMR">
                         </div>
                     </div>
 
                     <div class="form-group" style="margin-top:15px;">
                         <label for="brevo-campaign-message">Message * <small style="color:var(--primary);">(Utilisez <strong>{nom}</strong> pour personnaliser avec le nom du client)</small></label>
-                        <textarea id="brevo-campaign-message" rows="5" required placeholder="Bonjour {nom}, nous vous invitons à découvrir notre nouvelle collection capsule ce vendredi en boutique !"></textarea>
+                        <textarea id="brevo-campaign-message" rows="6" required placeholder="Bonjour {nom}, nous vous invitons à découvrir notre nouvelle collection capsule ce vendredi chez FMR !"></textarea>
                     </div>
 
                     <div class="modal-footer">
                         <button type="button" class="btn btn-secondary close-modal-btn">Annuler</button>
-                        <button type="submit" class="btn btn-finish"><i class="fas fa-paper-plane"></i> Envoyer à la sélection</button>
+                        <button type="submit" class="btn btn-finish" id="brevo-campaign-submit-btn"><i class="fas fa-paper-plane"></i> Envoyer l'email</button>
                     </div>
                 </form>
             </div>
@@ -1282,36 +1410,27 @@
     <div class="modal" id="brevo-prestation-done-modal">
         <div class="modal-content">
             <div class="modal-header">
-                <h3><i class="fas fa-check-circle" style="color:var(--success);"></i> Notifier le Client (Prestation Terminée)</h3>
+                <h3><i class="fas fa-check-circle" style="color:var(--success);"></i> Notifier le Client par Email</h3>
                 <button class="close" type="button">&times;</button>
             </div>
             <div class="modal-body">
                 <form id="brevo-prestation-done-form">
                     <input type="hidden" id="notif-prest-client-id">
-                    <div id="notif-prest-client-summary" style="padding:10px; background:var(--white); border:1px solid var(--border-color); border-radius:8px; margin-bottom:15px; font-size:0.9rem;"></div>
-
-                    <div class="form-group">
-                        <label for="notif-prest-channel">Mode de notification *</label>
-                        <select id="notif-prest-channel" required>
-                            <option value="email">📧 Envoyer un Email</option>
-                            <option value="sms">📱 Envoyer un SMS</option>
-                            <option value="both">📧 + 📱 Email et SMS</option>
-                        </select>
-                    </div>
+                    <div id="notif-prest-client-summary" style="padding:12px; background:var(--white); border:1px solid var(--border-color); border-radius:8px; margin-bottom:15px; font-size:0.9rem;"></div>
 
                     <div class="form-group" id="notif-prest-subject-group">
-                        <label for="notif-prest-subject">Objet du mail</label>
-                        <input type="text" id="notif-prest-subject" value="Votre pièce personnalisée est prête ! - Backroom by FMR">
+                        <label for="notif-prest-subject">Objet de l'email *</label>
+                        <input type="text" id="notif-prest-subject" required value="Votre pièce personnalisée est prête ! - FMR">
                     </div>
 
                     <div class="form-group">
                         <label for="notif-prest-message">Message au client *</label>
-                        <textarea id="notif-prest-message" rows="4" required></textarea>
+                        <textarea id="notif-prest-message" rows="5" required></textarea>
                     </div>
 
                     <div class="modal-footer">
                         <button type="button" class="btn btn-secondary close-modal-btn">Ne pas notifier</button>
-                        <button type="submit" class="btn btn-finish" style="background-color:var(--success);"><i class="fas fa-paper-plane"></i> Envoyer la notification</button>
+                        <button type="submit" class="btn btn-finish" id="notif-prest-submit-btn" style="background-color:var(--success);"><i class="fas fa-paper-plane"></i> Envoyer l'email</button>
                     </div>
                 </form>
             </div>
