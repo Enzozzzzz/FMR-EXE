@@ -28,7 +28,8 @@
                     <ul>
                         <li><a href="#" class="active" data-tab="stock"><i class="fas fa-boxes"></i> Inventaire</a></li>
                         <li><a href="#" data-tab="form"><i class="fas fa-plus-circle"></i> Ajout Produit</a></li>
-                        <li><a href="#" data-tab="clients"><i class="fas fa-users"></i> Clients & Prestations</a></li>
+                        <li><a href="#" data-tab="clients"><i class="fas fa-users"></i> Base Clients</a></li>
+                        <li><a href="#" data-tab="commandes"><i class="fas fa-clipboard-list"></i> Commandes & Sourcing</a></li>
                         <li><a href="#" data-tab="agenda"><i class="fas fa-calendar-alt"></i> Agenda</a></li>
                         <li><a href="#" data-tab="compta"><i class="fas fa-cash-register"></i> Comptabilité</a></li>
                         <li><a href="#" data-tab="expenses"><i class="fas fa-receipt"></i> Dépenses & Marge</a></li>
@@ -162,44 +163,34 @@
                 </div>
             </section>
 
-            <!-- SECTION CLIENTS ET PRESTATIONS -->
+            <!-- SECTION 1 : BASE DE DONNÉES CLIENTS & MAILING -->
             <section class="tab-content" id="clients">
                 <div class="stats-header">
                     <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px;">
                         <div>
-                            <h2 class="section-title"><i class="fas fa-users"></i> Base Clients & Prestations</h2>
-                            <p style="color:var(--gray); font-size:0.9rem; margin-top:3px;">Gérez vos clients, leurs mensurations et l'avancement de leurs demandes.</p>
+                            <h2 class="section-title"><i class="fas fa-users"></i> Base de Données Client</h2>
+                            <p style="color:var(--gray); font-size:0.9rem; margin-top:3px;">Gérez vos clients, leurs mensurations et vos campagnes d'emailing.</p>
                         </div>
                         <div style="display:flex; gap:10px; align-items:center; flex-wrap:wrap;">
-                            <div class="project-view-switcher">
-                                <button type="button" class="btn-switch active" id="view-clients-list-btn"><i class="fas fa-address-book"></i> Répertoire</button>
-                                <button type="button" class="btn-switch" id="view-prestations-kanban-btn"><i class="fas fa-tasks"></i> Demandes en cours</button>
-                            </div>
                             <button id="open-brevo-campaign-btn" class="btn" style="background-color: var(--info); width:auto; margin:0;">
                                 <i class="fas fa-paper-plane"></i> Message Groupé (<span id="selected-clients-count">0</span>)
                             </button>
                             <button id="open-brevo-settings-btn" class="btn btn-secondary" style="width:auto; margin:0;" title="Paramètres API Brevo">
                                 <i class="fas fa-cog"></i> Config Brevo
                             </button>
-                            <button id="add-client-btn" class="btn btn-secondary" style="width:auto; margin:0;">
+                            <button id="add-client-btn" class="btn btn-finish" style="width:auto; margin:0;">
                                 <i class="fas fa-user-plus"></i> + Client
-                            </button>
-                            <button id="add-prestation-btn" class="btn btn-finish" style="width:auto; margin:0;">
-                                <i class="fas fa-plus-circle"></i> + Prestation
                             </button>
                         </div>
                     </div>
                 </div>
 
-                <!-- Vue Liste Clients -->
                 <div id="clients-list-view" class="projects-timeline-view">
                     <div class="stats-table-container">
                         <table class="stats-table">
                             <thead>
                                 <tr>
-                                    <th style="width: 40px; text-align: center;">
-                                        <input type="checkbox" id="select-all-clients" title="Tout sélectionner">
-                                    </th>
+                                    <th style="width: 40px; text-align: center;"><input type="checkbox" id="select-all-clients" title="Tout sélectionner"></th>
                                     <th>Client & Statut</th>
                                     <th>Email & Coordonnées</th>
                                     <th>Tailles & Mensurations</th>
@@ -213,24 +204,65 @@
                         </table>
                     </div>
                 </div>
+            </section>
 
-                <!-- Vue Kanban Prestations -->
-                <div id="prestations-kanban-view" class="kanban-board hidden">
+            <!-- SECTION 2 : CARNET DE COMMANDES & SOURCING -->
+            <section class="tab-content" id="commandes">
+                <div class="stats-header">
+                    <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px;">
+                        <div>
+                            <h2 class="section-title"><i class="fas fa-clipboard-list"></i> Commandes & Sourcing</h2>
+                            <p style="color:var(--gray); font-size:0.9rem; margin-top:3px;">Suivi de vos personnalisations (Commandes) et recherches de pièces (Sourcing).</p>
+                        </div>
+                        <div style="display:flex; gap:10px; align-items:center; flex-wrap:wrap;">
+                            <div class="project-view-switcher">
+                                <button type="button" class="btn-switch active" id="view-commandes-kanban-btn"><i class="fas fa-cut"></i> Carnet de Commandes</button>
+                                <button type="button" class="btn-switch" id="view-sourcing-kanban-btn"><i class="fas fa-search"></i> Carnet de Sourcing</button>
+                            </div>
+                            <button id="add-prestation-btn" class="btn btn-finish" style="width:auto; margin:0;">
+                                <i class="fas fa-plus-circle"></i> + Nouvelle Demande
+                            </button>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- VUE KANBAN : COMMANDES (Personnalisation / Retouche) -->
+                <div id="commandes-kanban-view" class="kanban-board">
                     <div class="kanban-column" data-status="À traiter" ondragover="handleDragOver(event)" ondragleave="handleDragLeave(event)" ondrop="handlePrestDrop(event, 'À traiter')">
                         <div class="kanban-column-header"><i class="fas fa-inbox"></i> À traiter (<span class="col-count">0</span>)</div>
-                        <div class="kanban-cards" id="kanban-col-prest-atraiter"></div>
+                        <div class="kanban-cards" id="kanban-col-cmd-atraiter"></div>
                     </div>
                     <div class="kanban-column" data-status="En cours" ondragover="handleDragOver(event)" ondragleave="handleDragLeave(event)" ondrop="handlePrestDrop(event, 'En cours')">
-                        <div class="kanban-column-header"><i class="fas fa-tools"></i> En cours / Recherche (<span class="col-count">0</span>)</div>
-                        <div class="kanban-cards" id="kanban-col-prest-encours"></div>
+                        <div class="kanban-column-header"><i class="fas fa-tools"></i> En cours (<span class="col-count">0</span>)</div>
+                        <div class="kanban-cards" id="kanban-col-cmd-encours"></div>
                     </div>
                     <div class="kanban-column" data-status="Prêt" ondragover="handleDragOver(event)" ondragleave="handleDragLeave(event)" ondrop="handlePrestDrop(event, 'Prêt')">
                         <div class="kanban-column-header"><i class="fas fa-check-circle"></i> Prêt / Attente Client (<span class="col-count">0</span>)</div>
-                        <div class="kanban-cards" id="kanban-col-prest-pret"></div>
+                        <div class="kanban-cards" id="kanban-col-cmd-pret"></div>
                     </div>
                     <div class="kanban-column" data-status="Terminé" ondragover="handleDragOver(event)" ondragleave="handleDragLeave(event)" ondrop="handlePrestDrop(event, 'Terminé')">
                         <div class="kanban-column-header"><i class="fas fa-flag-checkered"></i> Terminé (<span class="col-count">0</span>)</div>
-                        <div class="kanban-cards" id="kanban-col-prest-termine"></div>
+                        <div class="kanban-cards" id="kanban-col-cmd-termine"></div>
+                    </div>
+                </div>
+
+                <!-- VUE KANBAN : SOURCING (Recherche standard) -->
+                <div id="sourcing-kanban-view" class="kanban-board hidden">
+                    <div class="kanban-column" data-status="À traiter" ondragover="handleDragOver(event)" ondragleave="handleDragLeave(event)" ondrop="handlePrestDrop(event, 'À traiter')">
+                        <div class="kanban-column-header"><i class="fas fa-search"></i> Nouvelles recherches (<span class="col-count">0</span>)</div>
+                        <div class="kanban-cards" id="kanban-col-src-atraiter"></div>
+                    </div>
+                    <div class="kanban-column" data-status="En cours" ondragover="handleDragOver(event)" ondragleave="handleDragLeave(event)" ondrop="handlePrestDrop(event, 'En cours')">
+                        <div class="kanban-column-header"><i class="fas fa-spinner"></i> En cours de chine (<span class="col-count">0</span>)</div>
+                        <div class="kanban-cards" id="kanban-col-src-encours"></div>
+                    </div>
+                    <div class="kanban-column" data-status="Prêt" ondragover="handleDragOver(event)" ondragleave="handleDragLeave(event)" ondrop="handlePrestDrop(event, 'Prêt')">
+                        <div class="kanban-column-header"><i class="fas fa-check-circle"></i> Pièce trouvée (<span class="col-count">0</span>)</div>
+                        <div class="kanban-cards" id="kanban-col-src-pret"></div>
+                    </div>
+                    <div class="kanban-column" data-status="Terminé" ondragover="handleDragOver(event)" ondragleave="handleDragLeave(event)" ondrop="handlePrestDrop(event, 'Terminé')">
+                        <div class="kanban-column-header"><i class="fas fa-flag-checkered"></i> Validé / Terminé (<span class="col-count">0</span>)</div>
+                        <div class="kanban-cards" id="kanban-col-src-termine"></div>
                     </div>
                 </div>
             </section>
@@ -329,6 +361,7 @@
                 </div>
             </section>
 
+            <!-- SECTION DEPENSES & MARGE -->
             <section class="tab-content" id="expenses">
                 <div class="stats-header">
                     <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px;">
@@ -420,7 +453,7 @@
                     </div>
                 </div>
 
-                <!-- ARTICLES VENDUS (Ancien Bilan) -->
+                <!-- ARTICLES VENDUS -->
                 <div id="depot-vendu-view" class="hidden">
                     <div class="kpi-container" id="depot-kpis"></div>
                     <div class="stats-table-container">

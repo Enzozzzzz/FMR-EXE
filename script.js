@@ -217,15 +217,14 @@ async function initializeApp() {
         document.getElementById('depot-vendu-view')?.classList.remove('hidden'); document.getElementById('depot-boutique-view')?.classList.add('hidden');
     });
 
-    // Événements Clients & Prestations
-    bindClick('view-clients-list-btn', () => {
-        document.getElementById('view-clients-list-btn')?.classList.add('active'); document.getElementById('view-prestations-kanban-btn')?.classList.remove('active');
-        document.getElementById('clients-list-view')?.classList.remove('hidden'); document.getElementById('prestations-kanban-view')?.classList.add('hidden');
+    // Basculement vues Commandes / Sourcing
+    bindClick('view-commandes-kanban-btn', () => {
+        document.getElementById('view-commandes-kanban-btn')?.classList.add('active'); document.getElementById('view-sourcing-kanban-btn')?.classList.remove('active');
+        document.getElementById('commandes-kanban-view')?.classList.remove('hidden'); document.getElementById('sourcing-kanban-view')?.classList.add('hidden');
     });
-    bindClick('view-prestations-kanban-btn', () => {
-        document.getElementById('view-prestations-kanban-btn')?.classList.add('active'); document.getElementById('view-clients-list-btn')?.classList.remove('active');
-        document.getElementById('prestations-kanban-view')?.classList.remove('hidden'); document.getElementById('clients-list-view')?.classList.add('hidden');
-        renderPrestationsKanban();
+    bindClick('view-sourcing-kanban-btn', () => {
+        document.getElementById('view-sourcing-kanban-btn')?.classList.add('active'); document.getElementById('view-commandes-kanban-btn')?.classList.remove('active');
+        document.getElementById('sourcing-kanban-view')?.classList.remove('hidden'); document.getElementById('commandes-kanban-view')?.classList.add('hidden');
     });
 
     if(els.grid) els.grid.addEventListener('click', handleGridClick);
@@ -1262,24 +1261,42 @@ window.handlePrestDrop = async function(e, targetStatus) {
 };
 
 function renderPrestationsKanban() {
-    const cols = { "À traiter": document.getElementById('kanban-col-prest-atraiter'), "En cours": document.getElementById('kanban-col-prest-encours'), "Prêt": document.getElementById('kanban-col-prest-pret'), "Terminé": document.getElementById('kanban-col-prest-termine') };
-    Object.values(cols).forEach(c => { if(c) c.innerHTML = ''; }); const counts = { "À traiter": 0, "En cours": 0, "Prêt": 0, "Terminé": 0 };
+    const colsCmd = { "À traiter": document.getElementById('kanban-col-cmd-atraiter'), "En cours": document.getElementById('kanban-col-cmd-encours'), "Prêt": document.getElementById('kanban-col-cmd-pret'), "Terminé": document.getElementById('kanban-col-cmd-termine') };
+    const colsSrc = { "À traiter": document.getElementById('kanban-col-src-atraiter'), "En cours": document.getElementById('kanban-col-src-encours'), "Prêt": document.getElementById('kanban-col-src-pret'), "Terminé": document.getElementById('kanban-col-src-termine') };
+    
+    Object.values(colsCmd).forEach(c => { if(c) c.innerHTML = ''; });
+    Object.values(colsSrc).forEach(c => { if(c) c.innerHTML = ''; });
+    
+    const countsCmd = { "À traiter": 0, "En cours": 0, "Prêt": 0, "Terminé": 0 };
+    const countsSrc = { "À traiter": 0, "En cours": 0, "Prêt": 0, "Terminé": 0 };
+
     state.prestations.forEach(p => {
-        const col = cols[p.status] || cols["À traiter"]; counts[p.status] = (counts[p.status] || 0) + 1;
+        const isCommande = (p.typePrest === 'Personnalisation' || p.typePrest === 'Retouche');
+        const col = isCommande ? colsCmd[p.status] : colsSrc[p.status];
+        
+        if (isCommande) { countsCmd[p.status] = (countsCmd[p.status] || 0) + 1; }
+        else { countsSrc[p.status] = (countsSrc[p.status] || 0) + 1; }
+
         if (col) {
             const client = state.clients.find(c => c.id === p.clientId); const clientName = client ? client.name : 'Client inconnu';
             const card = document.createElement('div'); card.className = 'kanban-card'; card.draggable = true; card.ondragstart = (e) => handlePrestDragStart(e, p.id); card.ondragend = handleDragEnd;
             const paiementBadge = p.paiement === 'Payé' ? `<span style="background:var(--success); color:white; padding:3px 6px; border-radius:6px; font-size:0.7rem; font-weight:700;"><i class="fas fa-check"></i> Payé</span>` : `<span style="background:var(--danger); color:white; padding:3px 6px; border-radius:6px; font-size:0.7rem; font-weight:700;"><i class="fas fa-times"></i> Non payé</span>`;
+            
             let customHtml = '';
-            if (p.typePrest === 'Personnalisation' || p.typePrest === 'Retouche') {
+            if (isCommande) {
                 let imgHtml = p.photoPiece ? `<img src="${convertDriveImage(p.photoPiece)}" style="width:100%; height:120px; object-fit:cover; border-radius:6px; margin-bottom:8px;" alt="Pièce originale">` : '';
                 customHtml = `<div style="background:var(--light); padding:8px; border-radius:6px; margin-top:8px; border: 1px dashed var(--border-color); font-size:0.8rem;">${imgHtml}<strong style="color:var(--secondary);"><i class="fas fa-cut"></i> ${p.typePrest}</strong>${p.modifications ? `<div style="margin-top:4px;"><strong>Modifs:</strong> ${p.modifications}</div>` : ''}${p.mesures ? `<div style="margin-top:4px;"><strong>Mesures:</strong> ${p.mesures}</div>` : ''}</div>`;
+            } else {
+                customHtml = `<div style="background:var(--light); padding:8px; border-radius:6px; margin-top:8px; border: 1px dashed var(--border-color); font-size:0.8rem;"><strong style="color:var(--secondary);"><i class="fas fa-search"></i> Sourcing</strong></div>`;
             }
+
             card.innerHTML = `<div style="display:flex; justify-content:space-between; align-items:center;"><div class="kanban-card-title"><i class="fas fa-user-circle"></i> ${clientName}</div><span class="priority-tag priority-Moyenne">${p.prix ? p.prix+'€' : '-'}</span></div><div style="display:flex; justify-content:space-between; align-items:center; margin-top:4px;"><div style="font-size:0.8rem; color:var(--gray);"><i class="fas fa-calendar"></i> ${p.date}</div>${paiementBadge}</div><div style="font-size:0.85rem; color:var(--dark); font-weight:600; margin-top:8px;">${p.demande}</div>${customHtml}${p.avancement ? `<div style="font-size:0.8rem; background:var(--light); padding:6px; border-radius:6px; margin-top:6px;"><i>Avancement :</i> ${p.avancement}</div>` : ''}<div style="display:flex; justify-content:flex-end; gap:6px; margin-top:5px; border-top:1px solid var(--border-color); padding-top:8px;"><button class="btn" onclick="triggerPrestationFinishedNotification('${p.id}')" style="padding:4px 8px; font-size:11px; background-color:var(--info);" title="Notifier le client par Email"><i class="fas fa-envelope"></i></button><button class="btn btn-secondary" onclick="editPrestation('${p.id}')" style="padding:4px 8px; font-size:11px;" title="Modifier"><i class="fas fa-pen"></i></button><button class="btn btn-secondary" onclick="deletePrestation('${p.id}')" style="padding:4px 8px; font-size:11px;" title="Supprimer"><i class="fas fa-trash"></i></button></div>`;
             col.appendChild(card);
         }
     });
-    document.querySelectorAll('#prestations-kanban-view .kanban-column').forEach(col => { const st = col.dataset.status; const cntEl = col.querySelector('.col-count'); if (cntEl) cntEl.textContent = counts[st] || 0; });
+
+    document.querySelectorAll('#commandes-kanban-view .kanban-column').forEach(col => { const st = col.dataset.status; const cntEl = col.querySelector('.col-count'); if (cntEl) cntEl.textContent = countsCmd[st] || 0; });
+    document.querySelectorAll('#sourcing-kanban-view .kanban-column').forEach(col => { const st = col.dataset.status; const cntEl = col.querySelector('.col-count'); if (cntEl) cntEl.textContent = countsSrc[st] || 0; });
 }
 
 window.editPrestation = function(id) {
@@ -2211,7 +2228,8 @@ function handleNav(e) {
     if(tab === 'expenses') loadExpensesData();
     if(tab === 'depots') renderDepotsBilan();
     if(tab === 'projects') loadProjectsFromSheet();
-    if(tab === 'clients') { renderClientsList(); renderPrestationsKanban(); }
+    if(tab === 'clients') { renderClientsList(); }
+    if(tab === 'commandes') { renderPrestationsKanban(); }
     if(tab === 'agenda') { setTimeout(() => { initCalendar(); }, 100); }
 }
 
