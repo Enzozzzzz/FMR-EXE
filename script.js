@@ -1,5 +1,5 @@
 /* ========================================================================
-   BACKROOM by FMR - v17.0 (Gestion Avancée Annulations, Assignations, Dépôts)
+   BACKROOM by FMR - v17.2 (Gestion Avancée Annulations, Assignations, Dépôts, Prestas)
    ======================================================================== */
 
 window.gapiClientLoaded = function() { googleApiManager.gapiClientLoaded(); };
@@ -214,17 +214,34 @@ async function initializeApp() {
     });
     bindClick('view-depot-vendu-btn', () => {
         document.getElementById('view-depot-vendu-btn')?.classList.add('active'); document.getElementById('view-depot-boutique-btn')?.classList.remove('active');
-        document.getElementById('depot-vendu-view')?.classList.remove('hidden'); document.getElementById('depot-boutique-view')?.classList.add('hidden');
+        document.getElementById('depot-boutique-view')?.classList.add('hidden'); document.getElementById('depot-vendu-view')?.classList.remove('hidden');
     });
 
-    // Basculement vues Commandes / Sourcing
+    // Basculement vues Commandes / Sourcing / Prestas Finies
     bindClick('view-commandes-kanban-btn', () => {
-        document.getElementById('view-commandes-kanban-btn')?.classList.add('active'); document.getElementById('view-sourcing-kanban-btn')?.classList.remove('active');
-        document.getElementById('commandes-kanban-view')?.classList.remove('hidden'); document.getElementById('sourcing-kanban-view')?.classList.add('hidden');
+        document.getElementById('view-commandes-kanban-btn')?.classList.add('active');
+        document.getElementById('view-sourcing-kanban-btn')?.classList.remove('active');
+        document.getElementById('view-prestations-archive-btn')?.classList.remove('active');
+        document.getElementById('commandes-kanban-view')?.classList.remove('hidden');
+        document.getElementById('sourcing-kanban-view')?.classList.add('hidden');
+        document.getElementById('prestations-archive-view')?.classList.add('hidden');
     });
     bindClick('view-sourcing-kanban-btn', () => {
-        document.getElementById('view-sourcing-kanban-btn')?.classList.add('active'); document.getElementById('view-commandes-kanban-btn')?.classList.remove('active');
-        document.getElementById('sourcing-kanban-view')?.classList.remove('hidden'); document.getElementById('commandes-kanban-view')?.classList.add('hidden');
+        document.getElementById('view-commandes-kanban-btn')?.classList.remove('active');
+        document.getElementById('view-sourcing-kanban-btn')?.classList.add('active');
+        document.getElementById('view-prestations-archive-btn')?.classList.remove('active');
+        document.getElementById('commandes-kanban-view')?.classList.add('hidden');
+        document.getElementById('sourcing-kanban-view')?.classList.remove('hidden');
+        document.getElementById('prestations-archive-view')?.classList.add('hidden');
+    });
+    bindClick('view-prestations-archive-btn', () => {
+        document.getElementById('view-commandes-kanban-btn')?.classList.remove('active');
+        document.getElementById('view-sourcing-kanban-btn')?.classList.remove('active');
+        document.getElementById('view-prestations-archive-btn')?.classList.add('active');
+        document.getElementById('commandes-kanban-view')?.classList.add('hidden');
+        document.getElementById('sourcing-kanban-view')?.classList.add('hidden');
+        document.getElementById('prestations-archive-view')?.classList.remove('hidden');
+        renderPrestationsKanban();
     });
 
     if(els.grid) els.grid.addEventListener('click', handleGridClick);
@@ -266,6 +283,172 @@ function formatDateForFC(dt) {
     return `${y}-${m}-${d}`;
 }
 
+function formatISOShort(dt) {
+    if (!dt || isNaN(dt.getTime())) return '';
+    const y = dt.getFullYear();
+    const m = String(dt.getMonth() + 1).padStart(2, '0');
+    const d = String(dt.getDate()).padStart(2, '0');
+    return `${y}-${m}-${d}`;
+}
+
+function extractFinishedDateStr(avancement) {
+    const match = String(avancement || '').match(/\[Fin:(\d{4}-\d{2}-\d{2})\]/);
+    return match ? match[1] : '';
+}
+
+function stripFinishedTag(avancement) {
+    return String(avancement || '').replace(/\s*\[Fin:\d{4}-\d{2}-\d{2}\]\s*/g, ' ').trim();
+}
+
+function attachFinishedTag(avancement, isoDateStr) {
+    const clean = stripFinishedTag(avancement);
+    const tag = `[Fin:${isoDateStr || formatISOShort(new Date())}]`;
+    return clean ? `${clean} ${tag}` : tag;
+}
+
+function isPrestationArchivedAfterOneWeek(p) {
+    if (!p || p.status !== 'Terminé') return false;
+    // Tant que la prestation n'est pas marquée "Payé", elle ne part pas dans Prestas Finies
+    if ((p.paiement || 'Non payé') !== 'Payé') return false;
+
+    const finIso = extractFinishedDateStr(p.avancement);
+    let finDate = finIso ? parseFMRDate(finIso) : null;
+    if (!finDate && p.date) {
+        finDate = parseFMRDate(p.date);
+    }
+    if (!finDate || isNaN(finDate.getTime())) return false;
+    finDate.setHours(0, 0, 0, 0);
+    const today = new Date();
+    today.setHours(0, 0, 0, 0);
+    const diffDays = Math.floor((today - finDate) / (1000 * 60 * 60 * 24));
+    return diffDays >= 7;
+}
+
+function getPrestationClientDisplayName(p) {
+    if (!p) return 'Client inconnu';
+    const client = state.clients.find(c => c.id === p.clientId);
+    if (client) return client.name;
+    if (p.clientId && String(p.clientId).startsWith('HORS_BASE:')) {
+        return String(p.clientId).replace('HORS_BASE:', '').trim() || 'Client hors base';
+    }
+    return 'Client inconnu';
+}
+
+window.togglePrestationPaymentStatus = async function(id) {
+    const p = state.prestations.find(x => String(x.id) === String(id));
+    if (!p) return;
+
+    if ((p.paiement || 'Non payé') === 'Payé') {
+        showNotification("Cette prestation est déjà marquée comme Payée.", "info");
+        return;
+    }
+
+    const existingModal = document.getElementById('fmr-payment-method-modal');
+    if (existingModal) existingModal.remove();
+
+    const clientName = getPrestationClientDisplayName(p);
+    const modalHtml = `
+    <div class="modal" id="fmr-payment-method-modal" style="display: block; z-index: 30000 !important;">
+        <div class="modal-content" style="max-width: 420px;">
+            <div class="modal-header">
+                <h3><i class="fas fa-check-circle" style="color:var(--success);"></i> Marquer comme Payé</h3>
+                <button class="close" type="button" id="fmr-pay-close">&times;</button>
+            </div>
+            <div class="modal-body">
+                <p style="margin-bottom:12px; font-size:0.95rem;">
+                    <strong>Client :</strong> ${clientName}<br>
+                    <strong>Prestation :</strong> ${p.demande || '-'}<br>
+                    <strong>Montant :</strong> ${p.prix ? p.prix + ' €' : '0.00 €'}
+                </p>
+                <div class="form-group">
+                    <label for="fmr-quick-pay-method">Mode de règlement *</label>
+                    <select id="fmr-quick-pay-method">
+                        <option value="Carte">Carte Bancaire / Stripe</option>
+                        <option value="Espèces">Espèces</option>
+                        <option value="Virement">Virement</option>
+                    </select>
+                </div>
+            </div>
+            <div class="modal-footer" style="justify-content: flex-end; gap: 10px;">
+                <button type="button" class="btn btn-secondary" id="fmr-pay-cancel">Annuler</button>
+                <button type="button" class="btn btn-finish" id="fmr-pay-confirm" style="background-color: var(--success); margin-top:0;">
+                    <i class="fas fa-check"></i> Valider le paiement
+                </button>
+            </div>
+        </div>
+    </div>`;
+
+    document.body.insertAdjacentHTML('beforeend', modalHtml);
+    const modalEl = document.getElementById('fmr-payment-method-modal');
+    const cleanup = () => { if (modalEl) modalEl.remove(); };
+
+    document.getElementById('fmr-pay-close').onclick = cleanup;
+    document.getElementById('fmr-pay-cancel').onclick = cleanup;
+    modalEl.onclick = (e) => { if (e.target === modalEl) cleanup(); };
+
+    document.getElementById('fmr-pay-confirm').onclick = async () => {
+        const method = document.getElementById('fmr-quick-pay-method')?.value || 'Carte';
+        cleanup();
+
+        await ensurePrestationsSheetExists();
+        const updatedRow = [
+            p.id,
+            p.clientId,
+            p.date || new Date().toLocaleDateString('fr-FR'),
+            p.demande || '',
+            p.status || 'À traiter',
+            p.prix || '0',
+            p.avancement || '',
+            'Payé',
+            p.typePrest || 'Standard',
+            p.photoPiece || '',
+            p.modifications || '',
+            p.mesures || ''
+        ];
+
+        const ok = await googleApiManager.updateRow(
+            state.currentSpreadsheetId,
+            `${PRESTATIONS_SHEET_NAME}!A${p.rowIndex}:L${p.rowIndex}`,
+            updatedRow
+        );
+
+        if (ok) {
+            await ensureComptaSheetExists();
+            const alreadyInCompta = (state.comptaRawRows || []).some(r =>
+                r[11] === 'VALID' &&
+                r[1] === 'Prestation / Sur-mesure' &&
+                String(r[3] || '').trim() === String(p.demande || 'Prestation').trim() &&
+                String(r[9] || '').includes(`Client: ${clientName}`)
+            );
+
+            if (!alreadyInCompta) {
+                const ttc = parsePrice(p.prix);
+                const ht = (ttc / 1.20).toFixed(2);
+                const tva = (ttc - (ttc / 1.20)).toFixed(2);
+                const comptaRow = [
+                    new Date().toLocaleString('fr-FR'),
+                    "Prestation / Sur-mesure",
+                    "-",
+                    p.demande || 'Prestation',
+                    ttc.toFixed(2),
+                    ht,
+                    tva,
+                    method,
+                    "Prestation de Service",
+                    `Client: ${clientName}`,
+                    "{}",
+                    "VALID"
+                ];
+                await googleApiManager.appendRow(state.currentSpreadsheetId, `${COMPTA_SHEET_NAME}!A:L`, comptaRow);
+            }
+
+            showNotification(`Prestation marquée comme Payée (${method}) !`, "success");
+            await preloadAllDataInBackground();
+            renderPrestationsKanban();
+        }
+    };
+};
+
 // ======================= BREVO API MANAGER (EMAIL UNIQUEMENT) ======================= //
 const BREVO_CAMPAIGN_TEMPLATES = {
     evenement: {
@@ -306,7 +489,6 @@ const brevoManager = {
         return Boolean(cfg.apiKey && cfg.senderEmail);
     },
 
-    // Extrait automatiquement l'email et le téléphone d'une chaîne "email | tel"
     parseContact: (contactStr) => {
         if (!contactStr) return { email: null, phone: null };
         const str = String(contactStr).trim();
@@ -321,7 +503,6 @@ const brevoManager = {
         return { email, phone };
     },
 
-    // Vérifie si un contact existe déjà dans Brevo via GET /v3/contacts/{email}
     checkContactExists: async (email) => {
         const cfg = brevoManager.getConfig();
         if (!cfg.apiKey || !email) return false;
@@ -340,7 +521,6 @@ const brevoManager = {
         }
     },
 
-    // Crée ou met à jour un contact dans Brevo via POST /v3/contacts
     syncBrevoContact: async (client) => {
         const cfg = brevoManager.getConfig();
         if (!cfg.apiKey || !client) return false;
@@ -386,7 +566,6 @@ const brevoManager = {
                 return true;
             }
 
-            // Fallback minimal si certains attributs (PRENOM/FIRSTNAME/extId) n'existent pas dans le compte Brevo
             const minimalPayload = {
                 email: email,
                 updateEnabled: true
@@ -410,7 +589,6 @@ const brevoManager = {
         }
     },
 
-    // Envoi d'un Email via Brevo API v3 (POST /v3/smtp/email)
     sendEmail: async (toEmail, toName, subject, textContent) => {
         const cfg = brevoManager.getConfig();
         if (!cfg.apiKey || !cfg.senderEmail) {
@@ -583,7 +761,6 @@ function setupClientEvents() {
                 const preferencesVal = document.getElementById('client-preferences')?.value.trim() || '';
                 const notesVal = document.getElementById('client-notes')?.value.trim() || '';
 
-                // Construction des chaînes lisibles pour les colonnes C, D, E du Google Sheet
                 const contactSummary = [emailVal, phoneVal, instaVal].filter(Boolean).join(' | ');
                 const sizeBadges = [
                     sizeTop ? `Haut: ${sizeTop}` : '',
@@ -659,7 +836,6 @@ function setupClientEvents() {
                     saveOk = await googleApiManager.appendRow(state.currentSpreadsheetId, `${CLIENTS_SHEET_NAME}!A:F`, clientRowValues);
                 }
 
-                // Fermeture de la modale et rafraîchissement immédiat de la liste
                 document.getElementById('client-modal').style.display = 'none';
                 clientForm.reset();
 
@@ -672,7 +848,6 @@ function setupClientEvents() {
                 await loadClientsData();
                 renderPrestationsKanban();
 
-                // Synchronisation automatique vers Brevo en arrière-plan (sans bloquer l'interface)
                 if (brevoManager.isConfigured() && emailVal) {
                     brevoManager.syncBrevoContact({
                         id: idVal,
@@ -969,7 +1144,6 @@ function setupBrevoEvents() {
         });
     }
 
-    // Bouton "Tester l'envoi" dans la modale de configuration Brevo
     const testEmailBtn = document.getElementById('brevo-test-email-btn');
     if (testEmailBtn) {
         testEmailBtn.addEventListener('click', async () => {
@@ -1002,7 +1176,6 @@ function setupBrevoEvents() {
         });
     }
 
-    // Sélecteur de modèle prédéfini dans la modale Message Groupé
     const tplSelect = document.getElementById('brevo-campaign-template');
     if (tplSelect) {
         tplSelect.addEventListener('change', (e) => {
@@ -1066,12 +1239,10 @@ function setupBrevoEvents() {
                 const personalizedMsg = rawMessage.replace(/\{nom\}/gi, client.name);
 
                 try {
-                    // Synchronise le contact dans Brevo s'il n'y est pas encore
                     const exists = await brevoManager.checkContactExists(email);
                     if (!exists) {
                         await brevoManager.syncBrevoContact({ ...client, email });
                     }
-                    // Envoie l'email
                     await brevoManager.sendEmail(email, client.name, subject, personalizedMsg);
                     sentCount++;
                 } catch (err) {
@@ -1143,8 +1314,12 @@ function setupBrevoEvents() {
 window.triggerPrestationFinishedNotification = function(prestOrId) {
     const prest = (typeof prestOrId === 'string') ? state.prestations.find(p => p.id === prestOrId) : prestOrId;
     if (!prest) return;
+    const displayName = getPrestationClientDisplayName(prest);
     const client = state.clients.find(c => c.id === prest.clientId);
-    if (!client) return;
+    if (!client) {
+        showNotification(`Prestation terminée pour ${displayName} (client hors base ou sans fiche).`, "info");
+        return;
+    }
 
     if (!brevoManager.isConfigured()) {
         showNotification("Prestation terminée ! (Configurez Brevo pour notifier le client par email)", "info");
@@ -1171,15 +1346,67 @@ window.triggerPrestationFinishedNotification = function(prestOrId) {
     document.getElementById('brevo-prestation-done-modal').style.display = 'block';
 };
 
+function populatePrestationClientSelect(selectedClientId = '') {
+    const sel = document.getElementById('prest-client');
+    const newBox = document.getElementById('prest-new-client-box');
+    const newNameInput = document.getElementById('prest-new-client-name');
+    const newContactInput = document.getElementById('prest-new-client-contact');
+    if (!sel) return;
+
+    sel.innerHTML = '<option value="">-- Sélectionner un client --</option><option value="__NEW_CLIENT__">➕ Nouveau client (hors base)</option>';
+    state.clients.forEach(c => {
+        const opt = document.createElement('option');
+        opt.value = c.id;
+        opt.textContent = c.name;
+        if (c.id === selectedClientId) opt.selected = true;
+        sel.appendChild(opt);
+    });
+
+    if (selectedClientId && String(selectedClientId).startsWith('HORS_BASE:')) {
+        sel.value = '__NEW_CLIENT__';
+        if (newBox) newBox.classList.remove('hidden');
+        if (newNameInput) {
+            newNameInput.value = String(selectedClientId).replace('HORS_BASE:', '').trim();
+            newNameInput.required = true;
+        }
+        if (newContactInput) newContactInput.value = '';
+    } else {
+        if (newBox) newBox.classList.add('hidden');
+        if (newNameInput) {
+            newNameInput.value = '';
+            newNameInput.required = false;
+        }
+        if (newContactInput) newContactInput.value = '';
+    }
+}
+
 function setupPrestationEvents() {
     const addPrestBtn = document.getElementById('add-prestation-btn');
     if (addPrestBtn) {
         addPrestBtn.addEventListener('click', () => {
-            document.getElementById('prest-edit-id').value = ''; document.getElementById('prestation-form').reset();
-            document.getElementById('prest-payment-method-group').style.display = 'none'; document.getElementById('prest-custom-fields').classList.add('hidden');
-            const sel = document.getElementById('prest-client'); sel.innerHTML = '<option value="">-- Sélectionner un client --</option>';
-            state.clients.forEach(c => { const opt = document.createElement('option'); opt.value = c.id; opt.textContent = c.name; sel.appendChild(opt); });
-            const modal = document.getElementById('prestation-modal'); if(modal) modal.style.display = 'block';
+            document.getElementById('prest-edit-id').value = '';
+            document.getElementById('prestation-form').reset();
+            document.getElementById('prest-payment-method-group').style.display = 'none';
+            document.getElementById('prest-custom-fields').classList.add('hidden');
+            const addDbCb = document.getElementById('prest-add-client-to-db');
+            if (addDbCb) addDbCb.checked = true;
+            populatePrestationClientSelect('');
+            const modal = document.getElementById('prestation-modal');
+            if (modal) modal.style.display = 'block';
+        });
+    }
+
+    const prestClientSelect = document.getElementById('prest-client');
+    if (prestClientSelect) {
+        prestClientSelect.addEventListener('change', (e) => {
+            const newBox = document.getElementById('prest-new-client-box');
+            const newNameInput = document.getElementById('prest-new-client-name');
+            const isNew = e.target.value === '__NEW_CLIENT__';
+            if (newBox) newBox.classList.toggle('hidden', !isNew);
+            if (newNameInput) {
+                newNameInput.required = isNew;
+                if (isNew) setTimeout(() => newNameInput.focus(), 50);
+            }
         });
     }
 
@@ -1193,28 +1420,91 @@ function setupPrestationEvents() {
         prestForm.addEventListener('submit', async (e) => {
             e.preventDefault();
             const editId = document.getElementById('prest-edit-id')?.value;
+            const existing = editId ? state.prestations.find(p => p.id === editId) : null;
             const paiementStatus = document.getElementById('prest-paiement')?.value || 'Non payé';
             const prixVal = document.getElementById('prest-prix')?.value || '0';
             const typePrest = document.getElementById('prest-type')?.value || 'Standard';
             const newStatus = document.getElementById('prest-status')?.value || 'À traiter';
-            const clientIdVal = document.getElementById('prest-client')?.value || '';
-            const demandeVal = document.getElementById('prest-demande')?.value || '';
+            let clientIdVal = document.getElementById('prest-client')?.value || '';
+            let clientNameForCompta = '';
 
-            const prestObj = [ editId || Date.now().toString(), clientIdVal, new Date().toLocaleDateString('fr-FR'), demandeVal, newStatus, prixVal, document.getElementById('prest-avancement')?.value || '', paiementStatus, typePrest, document.getElementById('prest-photo')?.value || '', document.getElementById('prest-modifications')?.value || '', document.getElementById('prest-mesures')?.value || '' ];
+            if (clientIdVal === '__NEW_CLIENT__') {
+                const newClientName = document.getElementById('prest-new-client-name')?.value.trim() || '';
+                const newClientContact = document.getElementById('prest-new-client-contact')?.value.trim() || '';
+                const addToDb = Boolean(document.getElementById('prest-add-client-to-db')?.checked);
+
+                if (!newClientName) {
+                    showNotification("Veuillez saisir le nom du nouveau client.", "error");
+                    return;
+                }
+
+                if (addToDb) {
+                    await ensureClientsSheetExists();
+                    const createdId = Date.now().toString();
+                    const parsed = brevoManager.parseContact(newClientContact);
+                    const detailsObj = {
+                        category: 'Standard',
+                        email: parsed.email || '',
+                        phone: parsed.phone || '',
+                        notes: 'Ajouté depuis une prestation'
+                    };
+                    const clientRow = [
+                        createdId,
+                        newClientName,
+                        newClientContact,
+                        '',
+                        'Ajouté depuis une prestation',
+                        JSON.stringify(detailsObj)
+                    ];
+                    await googleApiManager.appendRow(state.currentSpreadsheetId, `${CLIENTS_SHEET_NAME}!A:F`, clientRow);
+                    await loadClientsData();
+                    clientIdVal = createdId;
+                    clientNameForCompta = newClientName;
+                    showNotification(`Client "${newClientName}" ajouté à la base Clients !`, "success");
+                } else {
+                    clientIdVal = `HORS_BASE:${newClientName}`;
+                    clientNameForCompta = newClientName;
+                }
+            } else {
+                const cObj = state.clients.find(c => c.id === clientIdVal);
+                clientNameForCompta = cObj ? cObj.name : 'Client inconnu';
+            }
+
+            const demandeVal = document.getElementById('prest-demande')?.value || '';
+            let avancementVal = document.getElementById('prest-avancement')?.value || '';
+
+            if (newStatus === 'Terminé') {
+                const existingFin = existing ? extractFinishedDateStr(existing.avancement) : '';
+                avancementVal = attachFinishedTag(avancementVal, existingFin || formatISOShort(new Date()));
+            } else {
+                avancementVal = stripFinishedTag(avancementVal);
+            }
+
+            const prestObj = [
+                editId || Date.now().toString(),
+                clientIdVal,
+                existing?.date || new Date().toLocaleDateString('fr-FR'),
+                demandeVal,
+                newStatus,
+                prixVal,
+                avancementVal,
+                paiementStatus,
+                typePrest,
+                document.getElementById('prest-photo')?.value || '',
+                document.getElementById('prest-modifications')?.value || '',
+                document.getElementById('prest-mesures')?.value || ''
+            ];
 
             await ensurePrestationsSheetExists();
             let addToCompta = false;
             let statusJustFinished = false;
 
-            if (editId) {
-                const existing = state.prestations.find(p => p.id === editId);
-                if (existing) {
-                    if (existing.status !== newStatus && (newStatus === 'Terminé' || newStatus === 'Prêt')) {
-                        statusJustFinished = true;
-                    }
-                    if (existing.paiement !== 'Payé' && paiementStatus === 'Payé') { addToCompta = true; }
-                    await googleApiManager.updateRow(state.currentSpreadsheetId, `${PRESTATIONS_SHEET_NAME}!A${existing.rowIndex}:L${existing.rowIndex}`, prestObj);
+            if (editId && existing) {
+                if (existing.status !== newStatus && (newStatus === 'Terminé' || newStatus === 'Prêt')) {
+                    statusJustFinished = true;
                 }
+                if (existing.paiement !== 'Payé' && paiementStatus === 'Payé') { addToCompta = true; }
+                await googleApiManager.updateRow(state.currentSpreadsheetId, `${PRESTATIONS_SHEET_NAME}!A${existing.rowIndex}:L${existing.rowIndex}`, prestObj);
             } else {
                 if (newStatus === 'Terminé' || newStatus === 'Prêt') { statusJustFinished = true; }
                 if (paiementStatus === 'Payé') { addToCompta = true; }
@@ -1222,8 +1512,8 @@ function setupPrestationEvents() {
             }
 
             if (addToCompta) {
-                const ttc = parsePrice(prixVal); const ht = (ttc / 1.20).toFixed(2); const tva = (ttc - (ttc / 1.20)).toFixed(2); const paymentMethod = document.getElementById('prest-payment-method')?.value || 'Carte'; const clientObj = state.clients.find(c => c.id === clientIdVal); const clientName = clientObj ? clientObj.name : 'Client inconnu';
-                const comptaRow = [ new Date().toLocaleString('fr-FR'), "Prestation / Sur-mesure", "-", demandeVal || 'Prestation', ttc.toFixed(2), ht, tva, paymentMethod, "Prestation de Service", `Client: ${clientName}`, "{}", "VALID" ];
+                const ttc = parsePrice(prixVal); const ht = (ttc / 1.20).toFixed(2); const tva = (ttc - (ttc / 1.20)).toFixed(2); const paymentMethod = document.getElementById('prest-payment-method')?.value || 'Carte';
+                const comptaRow = [ new Date().toLocaleString('fr-FR'), "Prestation / Sur-mesure", "-", demandeVal || 'Prestation', ttc.toFixed(2), ht, tva, paymentMethod, "Prestation de Service", `Client: ${clientNameForCompta}`, "{}", "VALID" ];
                 await ensureComptaSheetExists(); await googleApiManager.appendRow(state.currentSpreadsheetId, `${COMPTA_SHEET_NAME}!A:L`, comptaRow);
             }
 
@@ -1252,7 +1542,16 @@ window.handlePrestDrop = async function(e, targetStatus) {
     if (prest && prest.status !== targetStatus) {
         const prevStatus = prest.status;
         prest.status = targetStatus;
-        await googleApiManager.updateRow(state.currentSpreadsheetId, `${PRESTATIONS_SHEET_NAME}!E${prest.rowIndex}`, [targetStatus]);
+        if (targetStatus === 'Terminé') {
+            prest.avancement = attachFinishedTag(prest.avancement, formatISOShort(new Date()));
+        } else {
+            prest.avancement = stripFinishedTag(prest.avancement);
+        }
+        await googleApiManager.updateRow(
+            state.currentSpreadsheetId,
+            `${PRESTATIONS_SHEET_NAME}!E${prest.rowIndex}:G${prest.rowIndex}`,
+            [prest.status, prest.prix, prest.avancement]
+        );
         renderPrestationsKanban();
         if ((targetStatus === 'Terminé' || targetStatus === 'Prêt') && prevStatus !== targetStatus) {
             window.triggerPrestationFinishedNotification(prest);
@@ -1269,18 +1568,30 @@ function renderPrestationsKanban() {
     
     const countsCmd = { "À traiter": 0, "En cours": 0, "Prêt": 0, "Terminé": 0 };
     const countsSrc = { "À traiter": 0, "En cours": 0, "Prêt": 0, "Terminé": 0 };
+    const archivedPrestations = [];
 
     state.prestations.forEach(p => {
         const isCommande = (p.typePrest === 'Personnalisation' || p.typePrest === 'Retouche');
+
+        if (isPrestationArchivedAfterOneWeek(p)) {
+            archivedPrestations.push(p);
+            return;
+        }
+
         const col = isCommande ? colsCmd[p.status] : colsSrc[p.status];
         
         if (isCommande) { countsCmd[p.status] = (countsCmd[p.status] || 0) + 1; }
         else { countsSrc[p.status] = (countsSrc[p.status] || 0) + 1; }
 
         if (col) {
-            const client = state.clients.find(c => c.id === p.clientId); const clientName = client ? client.name : 'Client inconnu';
+            const clientName = getPrestationClientDisplayName(p);
+            const cleanAvancement = stripFinishedTag(p.avancement);
+            const finDateStr = p.status === 'Terminé' ? (extractFinishedDateStr(p.avancement) || formatISOShort(new Date())) : '';
+
             const card = document.createElement('div'); card.className = 'kanban-card'; card.draggable = true; card.ondragstart = (e) => handlePrestDragStart(e, p.id); card.ondragend = handleDragEnd;
-            const paiementBadge = p.paiement === 'Payé' ? `<span style="background:var(--success); color:white; padding:3px 6px; border-radius:6px; font-size:0.7rem; font-weight:700;"><i class="fas fa-check"></i> Payé</span>` : `<span style="background:var(--danger); color:white; padding:3px 6px; border-radius:6px; font-size:0.7rem; font-weight:700;"><i class="fas fa-times"></i> Non payé</span>`;
+            const paiementBadge = p.paiement === 'Payé'
+                ? `<span style="background:var(--success); color:white; padding:3px 6px; border-radius:6px; font-size:0.7rem; font-weight:700;"><i class="fas fa-check"></i> Payé</span>`
+                : `<button type="button" onclick="event.stopPropagation(); togglePrestationPaymentStatus('${p.id}')" style="background:var(--danger); color:white; border:none; padding:3px 7px; border-radius:6px; font-size:0.7rem; font-weight:700; cursor:pointer;" title="Cliquer pour passer en Payé"><i class="fas fa-times"></i> Non payé</button>`;
             
             let customHtml = '';
             if (isCommande) {
@@ -1290,19 +1601,64 @@ function renderPrestationsKanban() {
                 customHtml = `<div style="background:var(--light); padding:8px; border-radius:6px; margin-top:8px; border: 1px dashed var(--border-color); font-size:0.8rem;"><strong style="color:var(--secondary);"><i class="fas fa-search"></i> Sourcing</strong></div>`;
             }
 
-            card.innerHTML = `<div style="display:flex; justify-content:space-between; align-items:center;"><div class="kanban-card-title"><i class="fas fa-user-circle"></i> ${clientName}</div><span class="priority-tag priority-Moyenne">${p.prix ? p.prix+'€' : '-'}</span></div><div style="display:flex; justify-content:space-between; align-items:center; margin-top:4px;"><div style="font-size:0.8rem; color:var(--gray);"><i class="fas fa-calendar"></i> ${p.date}</div>${paiementBadge}</div><div style="font-size:0.85rem; color:var(--dark); font-weight:600; margin-top:8px;">${p.demande}</div>${customHtml}${p.avancement ? `<div style="font-size:0.8rem; background:var(--light); padding:6px; border-radius:6px; margin-top:6px;"><i>Avancement :</i> ${p.avancement}</div>` : ''}<div style="display:flex; justify-content:flex-end; gap:6px; margin-top:5px; border-top:1px solid var(--border-color); padding-top:8px;"><button class="btn" onclick="triggerPrestationFinishedNotification('${p.id}')" style="padding:4px 8px; font-size:11px; background-color:var(--info);" title="Notifier le client par Email"><i class="fas fa-envelope"></i></button><button class="btn btn-secondary" onclick="editPrestation('${p.id}')" style="padding:4px 8px; font-size:11px;" title="Modifier"><i class="fas fa-pen"></i></button><button class="btn btn-secondary" onclick="deletePrestation('${p.id}')" style="padding:4px 8px; font-size:11px;" title="Supprimer"><i class="fas fa-trash"></i></button></div>`;
+            const finParsed = finDateStr ? parseFMRDate(finDateStr) : null;
+            let archiveInfoHtml = '';
+            if (finParsed) {
+                if ((p.paiement || 'Non payé') !== 'Payé') {
+                    archiveInfoHtml = `<div style="font-size:0.75rem; color:var(--danger); font-weight:600; margin-top:6px;"><i class="fas fa-lock"></i> Archivage bloqué tant que Non payé</div>`;
+                } else {
+                    archiveInfoHtml = `<div style="font-size:0.75rem; color:var(--gray); margin-top:6px;"><i class="fas fa-archive"></i> Archivée dans <em>Prestas Finies</em> le ${formatISOShort(new Date(finParsed.getTime() + 7 * 86400000))}</div>`;
+                }
+            }
+
+            card.innerHTML = `<div style="display:flex; justify-content:space-between; align-items:center;"><div class="kanban-card-title"><i class="fas fa-user-circle"></i> ${clientName}</div><span class="priority-tag priority-Moyenne">${p.prix ? p.prix+'€' : '-'}</span></div><div style="display:flex; justify-content:space-between; align-items:center; margin-top:4px;"><div style="font-size:0.8rem; color:var(--gray);"><i class="fas fa-calendar"></i> ${p.date}</div>${paiementBadge}</div><div style="font-size:0.85rem; color:var(--dark); font-weight:600; margin-top:8px;">${p.demande}</div>${customHtml}${cleanAvancement ? `<div style="font-size:0.8rem; background:var(--light); padding:6px; border-radius:6px; margin-top:6px;"><i>Avancement :</i> ${cleanAvancement}</div>` : ''}${archiveInfoHtml}<div style="display:flex; justify-content:flex-end; gap:6px; margin-top:5px; border-top:1px solid var(--border-color); padding-top:8px;"><button class="btn" onclick="triggerPrestationFinishedNotification('${p.id}')" style="padding:4px 8px; font-size:11px; background-color:var(--info);" title="Notifier le client par Email"><i class="fas fa-envelope"></i></button><button class="btn btn-secondary" onclick="editPrestation('${p.id}')" style="padding:4px 8px; font-size:11px;" title="Modifier"><i class="fas fa-pen"></i></button><button class="btn btn-secondary" onclick="deletePrestation('${p.id}')" style="padding:4px 8px; font-size:11px;" title="Supprimer"><i class="fas fa-trash"></i></button></div>`;
             col.appendChild(card);
         }
     });
 
     document.querySelectorAll('#commandes-kanban-view .kanban-column').forEach(col => { const st = col.dataset.status; const cntEl = col.querySelector('.col-count'); if (cntEl) cntEl.textContent = countsCmd[st] || 0; });
     document.querySelectorAll('#sourcing-kanban-view .kanban-column').forEach(col => { const st = col.dataset.status; const cntEl = col.querySelector('.col-count'); if (cntEl) cntEl.textContent = countsSrc[st] || 0; });
+
+    const archCountEl = document.getElementById('prest-archive-count');
+    if (archCountEl) archCountEl.textContent = archivedPrestations.length;
+
+    const archTbody = document.getElementById('prestations-archive-tbody');
+    if (archTbody) {
+        if (archivedPrestations.length === 0) {
+            archTbody.innerHTML = '<tr><td colspan="8" style="text-align:center;">Aucune prestation archivée (les prestations terminées et payées y entrent automatiquement après 7 jours).</td></tr>';
+        } else {
+            archTbody.innerHTML = archivedPrestations.slice().reverse().map(p => {
+                const finDate = extractFinishedDateStr(p.avancement) || p.date || '-';
+                const details = [
+                    p.demande,
+                    p.modifications ? `Modifs: ${p.modifications}` : '',
+                    p.mesures ? `Mesures: ${p.mesures}` : '',
+                    stripFinishedTag(p.avancement) ? `Notes: ${stripFinishedTag(p.avancement)}` : ''
+                ].filter(Boolean).join(' • ');
+
+                return `<tr>
+                    <td>${p.date || '-'}</td>
+                    <td><strong>${finDate}</strong></td>
+                    <td><i class="fas fa-user-circle" style="color:var(--primary);"></i> ${getPrestationClientDisplayName(p)}</td>
+                    <td><span class="product-category">${p.typePrest || 'Standard'}</span></td>
+                    <td style="font-size:0.85rem;">${details}</td>
+                    <td class="text-right font-bold">${p.prix ? p.prix + ' €' : '-'}</td>
+                    <td>${p.paiement || 'Non payé'}</td>
+                    <td class="text-center" style="white-space:nowrap;">
+                        <button class="btn-table-action" style="background-color:var(--info); color:white;" onclick="editPrestation('${p.id}')" title="Consulter / Modifier"><i class="fas fa-eye"></i></button>
+                        <button class="btn-table-action btn-table-cancel" onclick="deletePrestation('${p.id}')" title="Supprimer"><i class="fas fa-trash"></i></button>
+                    </td>
+                </tr>`;
+            }).join('');
+        }
+    }
 }
 
 window.editPrestation = function(id) {
     const p = state.prestations.find(x => x.id === id); if(!p) return;
-    document.getElementById('prest-edit-id').value = p.id; document.getElementById('prest-demande').value = p.demande; document.getElementById('prest-status').value = p.status; document.getElementById('prest-prix').value = p.prix; document.getElementById('prest-avancement').value = p.avancement; document.getElementById('prest-paiement').value = p.paiement || 'Non payé'; document.getElementById('prest-payment-method-group').style.display = (p.paiement === 'Payé') ? 'block' : 'none'; document.getElementById('prest-type').value = p.typePrest || 'Standard'; document.getElementById('prest-photo').value = p.photoPiece || ''; document.getElementById('prest-modifications').value = p.modifications || ''; document.getElementById('prest-mesures').value = p.mesures || ''; document.getElementById('prest-type').dispatchEvent(new Event('change'));
-    const sel = document.getElementById('prest-client'); sel.innerHTML = '<option value="">-- Sélectionner un client --</option>'; state.clients.forEach(c => { const opt = document.createElement('option'); opt.value = c.id; opt.textContent = c.name; if(c.id === p.clientId) opt.selected = true; sel.appendChild(opt); }); document.getElementById('prestation-modal').style.display = 'block';
+    document.getElementById('prest-edit-id').value = p.id; document.getElementById('prest-demande').value = p.demande; document.getElementById('prest-status').value = p.status; document.getElementById('prest-prix').value = p.prix; document.getElementById('prest-avancement').value = stripFinishedTag(p.avancement); document.getElementById('prest-paiement').value = p.paiement || 'Non payé'; document.getElementById('prest-payment-method-group').style.display = (p.paiement === 'Payé') ? 'block' : 'none'; document.getElementById('prest-type').value = p.typePrest || 'Standard'; document.getElementById('prest-photo').value = p.photoPiece || ''; document.getElementById('prest-modifications').value = p.modifications || ''; document.getElementById('prest-mesures').value = p.mesures || ''; document.getElementById('prest-type').dispatchEvent(new Event('change'));
+    populatePrestationClientSelect(p.clientId);
+    document.getElementById('prestation-modal').style.display = 'block';
 };
 
 window.deletePrestation = async function(id) {
@@ -1343,16 +1699,13 @@ function setupAgendaEvents() {
             e.preventDefault(); 
             const editId = document.getElementById('agenda-edit-id')?.value; 
             
-            // Formatage de la date et de l'heure de DÉBUT
             const rawStart = document.getElementById('agenda-start')?.value || '';
             const timeStart = document.getElementById('agenda-time-start')?.value || '';
             const finalStart = timeStart ? `${rawStart}T${timeStart}` : rawStart;
 
-            // Formatage de la date et de l'heure de FIN
             let rawEnd = document.getElementById('agenda-end')?.value || '';
             const timeEnd = document.getElementById('agenda-time-end')?.value || '';
             
-            // Si on a une heure de fin mais aucune date de fin, on assume que c'est le même jour
             if (timeEnd && !rawEnd) {
                 rawEnd = rawStart; 
             }
@@ -1407,7 +1760,6 @@ function initCalendar() {
         return formatDateForFC(dt);
     };
 
-    // Chargement dynamique des Projets
     state.projects.forEach(p => { 
         if (p.status !== 'Publié' && p.end) { 
             const startDt = parseFMRDate(p.start);
@@ -1423,31 +1775,27 @@ function initCalendar() {
         } 
     });
 
-    // Chargement dynamique des Prestations
     state.prestations.forEach(p => { 
         if (p.status !== 'Terminé' && p.date) { 
             const dt = parseFMRDate(p.date);
             const isoDate = formatDateForFC(dt); 
             if (isoDate) {
-                const client = state.clients.find(c => c.id === p.clientId); 
-                const cName = client ? client.name : ''; 
+                const cName = getPrestationClientDisplayName(p);
                 events.push({ id: 'prest_' + p.id, title: '✂️ [Presta] ' + cName, start: isoDate, allDay: true, backgroundColor: 'var(--info)', borderColor: 'var(--info)' }); 
             } 
         } 
     });
 
-    // Chargement dynamique des Événements personnalisés avec prise en compte de l'heure
     state.agenda.forEach(a => { 
         let color = 'var(--success)'; if (a.type === 'Rappel') color = 'var(--danger)'; if (a.type === 'Tâche') color = 'var(--gray)'; 
         
         let startIso = a.start;
         let isAllDay = true;
 
-        // Vérification de la présence d'une heure dans la date de début
         if (startIso && (startIso.includes('T') || startIso.includes(' '))) {
             startIso = startIso.replace(' ', 'T');
             if (startIso.match(/T\d{2}:\d{2}/)) {
-                isAllDay = false; // L'événement a une heure spécifique, il n'est donc pas "AllDay"
+                isAllDay = false;
             }
         } else {
             startIso = formatDateForFC(parseFMRDate(a.start));
@@ -1458,7 +1806,6 @@ function initCalendar() {
             endIso = endIso.replace(' ', 'T');
         } else {
             endIso = formatDateForFC(parseFMRDate(a.end));
-            // Ajout d'un jour uniquement si c'est un événement "Toute la journée" sur plusieurs jours
             if (startIso && endIso && startIso !== endIso && isAllDay) {
                 endIso = getExclusiveEndStr(a.end);
             }
@@ -1489,7 +1836,6 @@ function initCalendar() {
             document.getElementById('agenda-form').reset(); 
             document.getElementById('agenda-delete-btn-container').style.display = 'none'; 
             
-            // Pré-remplit la date et l'heure sélectionnées sur le calendrier
             let dStr = info.dateStr;
             let tStr = '';
             if (dStr.includes('T')) {
@@ -1517,7 +1863,6 @@ function initCalendar() {
                     document.getElementById('agenda-edit-id').value = ag.id; 
                     document.getElementById('agenda-title').value = ag.title; 
                     
-                    // Séparation de la date et de l'heure de DÉBUT pour le formulaire
                     let startVal = ag.start || '';
                     let timeStartVal = '';
                     if (startVal.includes('T')) {
@@ -1538,7 +1883,6 @@ function initCalendar() {
                     document.getElementById('agenda-start').value = startVal; 
                     document.getElementById('agenda-time-start').value = timeStartVal;
 
-                    // Séparation de la date et de l'heure de FIN pour le formulaire
                     let endVal = ag.end || '';
                     let timeEndVal = '';
                     if (endVal.includes('T')) {
@@ -1614,7 +1958,6 @@ function setupSaleForms() {
         });
     }
 
-    // Gestion du Formulaire d'Annulation / Retour / Echange
     const cancelTypeSelect = document.getElementById('cancel-type');
     const exchFields = document.getElementById('exchange-fields');
     if(cancelTypeSelect && exchFields) {
@@ -1914,7 +2257,6 @@ window.unsettleDepot = async function(rowIndex) {
     if (await showFMRConfirm("Annuler ce versement et remettre l'article en attente de paiement ?")) { let details = String(row[9]); if (details.includes('[STATUT_DEPOT: PAYE]')) { details = details.replace('[STATUT_DEPOT: PAYE]', '[STATUT_DEPOT: EN_ATTENTE]'); } await googleApiManager.updateRow(state.currentSpreadsheetId, `${COMPTA_SHEET_NAME}!J${rowIndex}`, [details]); showNotification("Statut remis en attente !", "info"); loadComptaData(); }
 };
 
-// --- NOTIFICATIONS DEADLINES PROJETS ---
 function checkProjectDeadlines() {
     if (!state.projects || state.projects.length === 0) return;
     const today = new Date(); today.setHours(0, 0, 0, 0); let alerts = [];
@@ -1949,7 +2291,6 @@ async function loadProjectsFromSheet() {
     if (!document.getElementById('projects-timeline')?.classList.contains('hidden')) { renderTimeline(); } 
     if (!document.getElementById('projects-history')?.classList.contains('hidden')) { renderHistory(); }
     
-    // Met à jour l'agenda dynamiquement après chargement des projets
     initCalendar();
 }
 
@@ -2270,7 +2611,6 @@ async function preloadAllDataInBackground() {
         await ensurePrestationsSheetExists(); const prestRaw = await googleApiManager.getSheetData(state.currentSpreadsheetId, `${PRESTATIONS_SHEET_NAME}!A:L`); state.prestations = (prestRaw && prestRaw.length >= 2) ? prestRaw.slice(1).map((r, i) => ({ id: r[0], clientId: r[1], date: r[2], demande: r[3], status: r[4]||'À traiter', prix: r[5], avancement: r[6], paiement: r[7]||'Non payé', typePrest: r[8]||'Standard', photoPiece: r[9]||'', modifications: r[10]||'', mesures: r[11]||'', rowIndex: i+2 })) : [];
         await ensureAgendaSheetExists(); const agendaRaw = await googleApiManager.getSheetData(state.currentSpreadsheetId, `${AGENDA_SHEET_NAME}!A:F`); state.agenda = (agendaRaw && agendaRaw.length >= 2) ? agendaRaw.slice(1).map((r, i) => ({ id: r[0], title: r[1], start: r[2], end: r[3], type: r[4], desc: r[5], rowIndex: i+2 })) : [];
         
-        // Charger tous les stocks pour la vue Dépôt En Boutique
         const allSheets = state.spreadsheetDetails.sheets.filter(s => ![COMPTA_SHEET_NAME, PROJECTS_SHEET_NAME, EXPENSES_SHEET_NAME, CLIENTS_SHEET_NAME, PRESTATIONS_SHEET_NAME, AGENDA_SHEET_NAME].includes(s.properties.title));
         const ranges = allSheets.map(s => `'${s.properties.title.replace(/'/g, "''")}'!A:Z`);
         const stockData = await googleApiManager.getBatchSheetData(state.currentSpreadsheetId, ranges);
@@ -2378,7 +2718,6 @@ async function handleMainFormSubmit(e) {
     e.preventDefault(); const sheetTitle = document.getElementById('form-sheet-select')?.value; const submitBtn = document.getElementById('form-submit-btn'); if (!sheetTitle || state.formHeaders.length === 0) return;
     const values = state.formHeaders.map((h, i) => document.getElementById(`main-field-${i}`).value);
     
-    // Ajout des informations Dépôt-Vente s'il y a lieu
     const isDepot = document.getElementById('is-depot-vente')?.value === 'Oui';
     const depositaire = document.getElementById('nom-depositaire')?.value || '';
     const depotIdx = state.formHeaders.findIndex(h => h.toLowerCase().includes('dépôt') || h.toLowerCase().includes('depot'));

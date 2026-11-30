@@ -218,6 +218,7 @@
                             <div class="project-view-switcher">
                                 <button type="button" class="btn-switch active" id="view-commandes-kanban-btn"><i class="fas fa-cut"></i> Carnet de Commandes</button>
                                 <button type="button" class="btn-switch" id="view-sourcing-kanban-btn"><i class="fas fa-search"></i> Carnet de Sourcing</button>
+                                <button type="button" class="btn-switch" id="view-prestations-archive-btn"><i class="fas fa-archive"></i> Prestas Finies (<span id="prest-archive-count">0</span>)</button>
                             </div>
                             <button id="add-prestation-btn" class="btn btn-finish" style="width:auto; margin:0;">
                                 <i class="fas fa-plus-circle"></i> + Nouvelle Demande
@@ -263,6 +264,29 @@
                     <div class="kanban-column" data-status="Terminé" ondragover="handleDragOver(event)" ondragleave="handleDragLeave(event)" ondrop="handlePrestDrop(event, 'Terminé')">
                         <div class="kanban-column-header"><i class="fas fa-flag-checkered"></i> Validé / Terminé (<span class="col-count">0</span>)</div>
                         <div class="kanban-cards" id="kanban-col-src-termine"></div>
+                    </div>
+                </div>
+
+                <!-- VUE TRAÇABILITÉ : PRESTATIONS FINIES (> 7 JOURS) -->
+                <div id="prestations-archive-view" class="projects-history-view hidden">
+                    <div class="stats-table-container">
+                        <table class="stats-table">
+                            <thead>
+                                <tr>
+                                    <th>Date Début</th>
+                                    <th>Date Fin</th>
+                                    <th>Client</th>
+                                    <th>Type</th>
+                                    <th>Demande & Détails</th>
+                                    <th class="text-right">Prix</th>
+                                    <th>Paiement</th>
+                                    <th class="text-center">Actions</th>
+                                </tr>
+                            </thead>
+                            <tbody id="prestations-archive-tbody">
+                                <tr><td colspan="8" style="text-align:center;">Aucune prestation archivée pour le moment.</td></tr>
+                            </tbody>
+                        </table>
                     </div>
                 </div>
             </section>
@@ -808,6 +832,21 @@
                         <select id="prest-client" required>
                             <!-- Rempli dynamiquement -->
                         </select>
+                    </div>
+
+                    <div id="prest-new-client-box" class="hidden" style="background:var(--light); padding:12px; border-radius:8px; margin-bottom:15px; border:1px dashed var(--border-color);">
+                        <div class="form-group" style="margin-bottom:10px;">
+                            <label for="prest-new-client-name">Nom & Prénom du nouveau client *</label>
+                            <input type="text" id="prest-new-client-name" placeholder="Ex: Camille Laurent">
+                        </div>
+                        <div class="form-group" style="margin-bottom:10px;">
+                            <label for="prest-new-client-contact">Email / Téléphone (optionnel)</label>
+                            <input type="text" id="prest-new-client-contact" placeholder="Ex: camille@email.com | 06 11 22 33 44">
+                        </div>
+                        <label style="display:flex; align-items:center; gap:8px; font-size:0.9rem; font-weight:600; cursor:pointer;">
+                            <input type="checkbox" id="prest-add-client-to-db" checked>
+                            <span>Ajouter ce client à la base de données Clients</span>
+                        </label>
                     </div>
                     
                     <div class="form-group">
