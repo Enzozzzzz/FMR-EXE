@@ -5,21 +5,17 @@
   "main": "main.js",
   "author": "FMR",
   "license": "ISC",
-
   "scripts": {
     "start": "electron .",
     "dist": "electron-builder",
     "publish": "electron-builder --publish always"
   },
-
   "build": {
     "appId": "com.fmr.backroom",
     "productName": "Backroom",
-
     "directories": {
       "output": "dist"
     },
-
     "files": [
       "**/*",
       "!dist/*",
@@ -27,7 +23,6 @@
       "!github/*",
       "!out/*"
     ],
-
     "win": {
       "target": [
         {
@@ -39,7 +34,6 @@
       ],
       "icon": "build/icon.ico"
     },
-
     "mac": {
       "target": [
         {
@@ -52,12 +46,10 @@
       ],
       "icon": "build/icon.icns"
     },
-
     "nsis": {
       "oneClick": false,
       "allowToChangeInstallationDirectory": true
     },
-
     "publish": [
       {
         "provider": "github",
@@ -66,15 +58,14 @@
       }
     ]
   },
-
   "dependencies": {
     "electron-squirrel-startup": "^1.0.1",
     "electron-updater": "^6.8.11",
     "express": "^4.18.2",
     "genai-key-storage-lite": "^0.1.15",
-    "get-port": "^7.0.0"
+    "get-port": "^7.0.0",
+    "start": "^5.1.0"
   },
-
   "devDependencies": {
     "electron": "^28.3.3",
     "electron-builder": "^26.18.0"
