@@ -37,7 +37,7 @@
           ]
         }
       ],
-      "icon": "Logo-FMR.png"
+      "icon": "build/icon.ico"
     },
 
     "mac": {
@@ -50,7 +50,7 @@
           ]
         }
       ],
-      "icon": "Logo-FMR.png"
+      "icon": "build/icon.icns"
     },
 
     "nsis": {
