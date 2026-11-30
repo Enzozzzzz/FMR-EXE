@@ -13,6 +13,7 @@
   "license": "ISC",
   "dependencies": {
     "electron-squirrel-startup": "^1.0.1",
+    "electron-updater": "^6.8.11",
     "express": "^4.18.2",
     "genai-key-storage-lite": "^0.1.15",
     "get-port": "^7.0.0"
@@ -26,6 +27,7 @@
     "@electron-forge/plugin-auto-unpack-natives": "^7.11.2",
     "@electron-forge/plugin-fuses": "^7.11.2",
     "@electron/fuses": "^1.8.0",
+    "builder": "^5.0.0",
     "electron": "^28.3.3"
   }
 }
