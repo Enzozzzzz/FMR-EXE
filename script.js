@@ -1916,11 +1916,44 @@ function initCalendar() {
 function setupSaleForms() {
     const saleModal = document.getElementById('sale-product-modal'); const salePriceInput = document.getElementById('sale-price'); const transTypeSelect = document.getElementById('sale-trans-type'); const paymentMethodSelect = document.getElementById('sale-payment-method');
     const updateCalculations = () => {
-        if (!salePriceInput) return; const ttc = parsePrice(salePriceInput.value); const transType = transTypeSelect ? transTypeSelect.value : 'B2C'; let ht = 0, tva = 0;
-        if (transType === 'DEPOT') { const ownerDue = parsePrice(document.getElementById('depot-owner-due')?.value); const storeCommissionTTC = Math.max(0, ttc - ownerDue); const commissionHT = storeCommissionTTC / 1.20; tva = storeCommissionTTC - commissionHT; ht = commissionHT; const elGain = document.getElementById('depot-store-gain'); if (elGain) elGain.value = storeCommissionTTC.toFixed(2); } else if (transType === 'B2B') { ht = ttc; tva = 0; } else { ht = ttc / 1.20; tva = ttc - ht; }
-        const elTTC = document.getElementById('sale-calc-ttc'); const elHT = document.getElementById('sale-calc-ht'); const elTVA = document.getElementById('sale-calc-tva');
-        if (elTTC) elTTC.textContent = ttc.toFixed(2) + ' €'; if (elHT) elHT.textContent = ht.toFixed(2) + ' €'; if (elTVA) elTVA.textContent = tva.toFixed(2) + ' €';
-        if (paymentMethodSelect && paymentMethodSelect.value === 'Différé') { const paid = parsePrice(document.getElementById('diff-paid')?.value); const elRest = document.getElementById('diff-rest'); if (elRest) elRest.value = Math.max(0, ttc - paid).toFixed(2); }
+        if (!salePriceInput) return;
+        const ttc = parsePrice(salePriceInput.value);
+        const transType = transTypeSelect ? transTypeSelect.value : '';
+        const elTTC = document.getElementById('sale-calc-ttc');
+        const elHT = document.getElementById('sale-calc-ht');
+        const elTVA = document.getElementById('sale-calc-tva');
+
+        if (elTTC) elTTC.textContent = ttc.toFixed(2) + ' €';
+
+        if (!transType) {
+            if (elHT) elHT.textContent = '—';
+            if (elTVA) elTVA.textContent = '—';
+        } else {
+            let ht = 0, tva = 0;
+            if (transType === 'DEPOT') {
+                const ownerDue = parsePrice(document.getElementById('depot-owner-due')?.value);
+                const storeCommissionTTC = Math.max(0, ttc - ownerDue);
+                const commissionHT = storeCommissionTTC / 1.20;
+                tva = storeCommissionTTC - commissionHT;
+                ht = commissionHT;
+                const elGain = document.getElementById('depot-store-gain');
+                if (elGain) elGain.value = storeCommissionTTC.toFixed(2);
+            } else if (transType === 'B2B') {
+                ht = ttc;
+                tva = 0;
+            } else {
+                ht = ttc / 1.20;
+                tva = ttc - ht;
+            }
+            if (elHT) elHT.textContent = ht.toFixed(2) + ' €';
+            if (elTVA) elTVA.textContent = tva.toFixed(2) + ' €';
+        }
+
+        if (paymentMethodSelect && paymentMethodSelect.value === 'Différé') {
+            const paid = parsePrice(document.getElementById('diff-paid')?.value);
+            const elRest = document.getElementById('diff-rest');
+            if (elRest) elRest.value = Math.max(0, ttc - paid).toFixed(2);
+        }
     };
 
     if (saleModal) { saleModal.addEventListener('input', (e) => { if (e.target && (e.target.id === 'sale-price' || e.target.id === 'diff-paid' || e.target.id === 'depot-owner-due')) { updateCalculations(); } }); }
@@ -2093,7 +2126,12 @@ function openSoldModal(rowIdx, item) {
     document.getElementById('sale-product-row-idx').value = rowIdx; document.getElementById('sale-product-details').value = JSON.stringify(item);
     const salePriceEl = document.getElementById('sale-price'); if (salePriceEl) { salePriceEl.value = defaultPrice > 0 ? defaultPrice.toFixed(2) : ''; salePriceEl.removeAttribute('readonly'); salePriceEl.removeAttribute('disabled'); }
     const nameKey = state.headers.find(x => x.toLowerCase().includes('nom')) || state.headers[0]; const summaryEl = document.getElementById('sale-product-summary'); if (summaryEl) { summaryEl.innerHTML = `<strong>Article :</strong> ${item[nameKey] || 'Sans nom'} (Dossier : ${state.currentSheet ? state.currentSheet.title : ''})`; }
-    updateProjectSelectOptions('sale-project-link'); const paymentEl = document.getElementById('sale-payment-method'); const transEl = document.getElementById('sale-trans-type'); if (paymentEl) paymentEl.value = 'Carte'; if (transEl) transEl.value = 'B2C';
+    updateProjectSelectOptions('sale-project-link'); const paymentEl = document.getElementById('sale-payment-method'); const transEl = document.getElementById('sale-trans-type');
+if (transEl) transEl.value = '';
+const elHT = document.getElementById('sale-calc-ht');
+const elTVA = document.getElementById('sale-calc-tva');
+if (elHT) elHT.textContent = '—';
+if (elTVA) elTVA.textContent = '—';
     const diffBox = document.getElementById('diff-fields'); const b2bBox = document.getElementById('b2b-fields'); const depotBox = document.getElementById('depot-fields'); if (diffBox) diffBox.classList.add('hidden'); if (b2bBox) b2bBox.classList.add('hidden'); if (depotBox) depotBox.classList.add('hidden');
     const modal = document.getElementById('sale-product-modal'); if (modal) { modal.style.display = 'block'; setTimeout(() => { if (salePriceEl) { salePriceEl.focus(); salePriceEl.select(); } }, 150); }
 }
@@ -2759,9 +2797,66 @@ async function renderProductList() {
 }
 
 function renderPaginationControls(totalPages) {
-    const container = document.getElementById('pagination-controls'); if (!container) return; container.innerHTML = ''; if (totalPages <= 1) return;
-    const createBtn = (iconOrText, targetPage, isDisabled = false, isActive = false) => { const btn = document.createElement('button'); btn.className = `page-btn ${isActive ? 'active' : ''}`; btn.innerHTML = iconOrText; if (isDisabled) btn.disabled = true; if (!isDisabled && !isActive) { btn.onclick = () => { state.currentPage = targetPage; renderProductList(); window.scrollTo({ top: 0, behavior: 'smooth' }); }; } container.appendChild(btn); };
-    createBtn('<i class="fas fa-angle-left"></i>', state.currentPage - 1, state.currentPage === 1); for (let i = 1; i <= totalPages; i++) { createBtn(i, i, false, state.currentPage === i); } createBtn('<i class="fas fa-angle-right"></i>', state.currentPage + 1, state.currentPage === totalPages);
+    const container = document.getElementById('pagination-controls');
+    if (!container) return;
+    container.innerHTML = '';
+    if (totalPages <= 1) return;
+
+    const createBtn = (content, targetPage, isDisabled = false, isActive = false, extraClass = '') => {
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = `page-btn ${isActive ? 'active' : ''} ${extraClass}`.trim();
+        btn.innerHTML = content;
+        if (isDisabled) btn.disabled = true;
+        if (!isDisabled && !isActive && targetPage !== null) {
+            btn.onclick = () => {
+                state.currentPage = targetPage;
+                renderProductList();
+                window.scrollTo({ top: 0, behavior: 'smooth' });
+            };
+        }
+        container.appendChild(btn);
+    };
+
+    const addEllipsis = () => {
+        const span = document.createElement('span');
+        span.className = 'page-ellipsis';
+        span.textContent = '…';
+        container.appendChild(span);
+    };
+
+    createBtn('<i class="fas fa-chevron-left"></i>', state.currentPage - 1, state.currentPage === 1, false, 'page-nav-btn');
+
+    const delta = 1;
+    const range = [];
+    for (let i = Math.max(2, state.currentPage - delta); i <= Math.min(totalPages - 1, state.currentPage + delta); i++) {
+        range.push(i);
+    }
+
+    createBtn('1', 1, false, state.currentPage === 1);
+
+    if (state.currentPage - delta > 2) {
+        addEllipsis();
+    }
+
+    range.forEach((p) => {
+        createBtn(String(p), p, false, state.currentPage === p);
+    });
+
+    if (state.currentPage + delta < totalPages - 1) {
+        addEllipsis();
+    }
+
+    if (totalPages > 1) {
+        createBtn(String(totalPages), totalPages, false, state.currentPage === totalPages);
+    }
+
+    createBtn('<i class="fas fa-chevron-right"></i>', state.currentPage + 1, state.currentPage === totalPages, false, 'page-nav-btn');
+
+    const info = document.createElement('span');
+    info.className = 'page-info';
+    info.textContent = `Page ${state.currentPage} / ${totalPages}`;
+    container.appendChild(info);
 }
 
 function openViewModal(rowIdx) {
@@ -2847,15 +2942,98 @@ function parseCSVString(str) { const arr = []; let quote = false; let col, c; fo
 function downloadFile(content, fileName, mimeType) { const blob = new Blob([content], { type: mimeType + ';charset=utf-8;' }); const url = URL.createObjectURL(blob); const link = document.createElement("a"); link.setAttribute("href", url); link.setAttribute("download", fileName); document.body.appendChild(link); link.click(); document.body.removeChild(link); }
 
 // Stats & Chart.js Dashboard optimisé
+const LAST_STATS_SHEET_KEY = 'fmr_last_stats_sheet';
+
 async function initStatsDashboard() {
-    const selector = document.getElementById('stats-sheet-select'); if (!selector) return; selector.innerHTML = '<option value="">-- Choisir un dossier --</option>'; if (!state.spreadsheetDetails) return;
-    state.spreadsheetDetails.sheets.forEach(sheet => { if([COMPTA_SHEET_NAME, PROJECTS_SHEET_NAME, EXPENSES_SHEET_NAME, CLIENTS_SHEET_NAME, PRESTATIONS_SHEET_NAME, AGENDA_SHEET_NAME].includes(sheet.properties.title)) return; const opt = document.createElement('option'); opt.value = sheet.properties.title; opt.textContent = sheet.properties.title; selector.appendChild(opt); }); selector.onchange = (e) => loadStatsForSheet(e.target.value);
+    const selector = document.getElementById('stats-sheet-select');
+    if (!selector) return;
+
+    const previousSelection = selector.value || localStorage.getItem(LAST_STATS_SHEET_KEY) || '';
+    selector.innerHTML = '<option value="">-- Choisir un dossier --</option>';
+
+    if (!state.spreadsheetDetails || !state.spreadsheetDetails.sheets) return;
+
+    const validSheets = state.spreadsheetDetails.sheets.filter(
+        (sheet) => ![
+            COMPTA_SHEET_NAME,
+            PROJECTS_SHEET_NAME,
+            EXPENSES_SHEET_NAME,
+            CLIENTS_SHEET_NAME,
+            PRESTATIONS_SHEET_NAME,
+            AGENDA_SHEET_NAME
+        ].includes(sheet.properties.title)
+    );
+
+    validSheets.forEach((sheet) => {
+        const opt = document.createElement('option');
+        opt.value = sheet.properties.title;
+        opt.textContent = sheet.properties.title;
+        selector.appendChild(opt);
+    });
+
+    selector.onchange = (e) => {
+        const chosen = e.target.value;
+        if (chosen) {
+            localStorage.setItem(LAST_STATS_SHEET_KEY, chosen);
+            loadStatsForSheet(chosen);
+        } else {
+            localStorage.removeItem(LAST_STATS_SHEET_KEY);
+        }
+    };
+
+    const sheetToLoad = validSheets.some((s) => s.properties.title === previousSelection)
+        ? previousSelection
+        : (validSheets[0]?.properties.title || '');
+
+    if (sheetToLoad) {
+        selector.value = sheetToLoad;
+        localStorage.setItem(LAST_STATS_SHEET_KEY, sheetToLoad);
+        await loadStatsForSheet(sheetToLoad);
+    }
 }
 
 async function loadStatsForSheet(sheetTitle) {
-    if (!sheetTitle) return; const rawData = await googleApiManager.getSheetData(state.currentSpreadsheetId, `${sheetTitle}!A:Z`); if (!rawData || rawData.length === 0) return; const processed = findHeadersAndData(rawData); const priceKey = detectBestPriceColumn(processed.headers, processed.rows); let totalVal = 0; let count = processed.rows.length; const brandKey = processed.headers.find(h => h.toLowerCase().includes('marque') || h.toLowerCase().includes('brand')) || processed.headers[0]; const typeKey = processed.headers.find(h => h.toLowerCase().includes('type') || h.toLowerCase().includes('catégorie')) || brandKey;
-    const groupCounts = {}; processed.rows.forEach(item => { if(priceKey && item[priceKey]) totalVal += parsePrice(item[priceKey]); const groupVal = (item[brandKey] || item[typeKey] || 'Autre').trim(); groupCounts[groupVal] = (groupCounts[groupVal] || 0) + 1; });
-    const kpi = document.getElementById('kpi-container'); if (kpi) { kpi.innerHTML = `<div class="kpi-card"><div class="kpi-icon kpi-blue"><i class="fas fa-tshirt"></i></div><div class="kpi-info"><span class="kpi-label">Stock Total</span><span class="kpi-value">${count}</span></div></div><div class="kpi-card"><div class="kpi-icon kpi-green"><i class="fas fa-coins"></i></div><div class="kpi-info"><span class="kpi-label">Valorisation</span><span class="kpi-value">${totalVal.toFixed(2)} €</span></div></div>`; }
+    if (!sheetTitle || !state.currentSpreadsheetId) return;
+    localStorage.setItem(LAST_STATS_SHEET_KEY, sheetTitle);
+
+    const rawData = await googleApiManager.getSheetData(
+        state.currentSpreadsheetId,
+        `'${sheetTitle.replace(/'/g, "''")}'!A:Z`
+    );
+    if (!rawData || rawData.length === 0) return;
+
+    const processed = findHeadersAndData(rawData);
+    const priceKey = detectBestPriceColumn(processed.headers, processed.rows);
+    let totalVal = 0;
+    const count = processed.rows.length;
+    const brandKey = processed.headers.find((h) => h.toLowerCase().includes('marque') || h.toLowerCase().includes('brand')) || processed.headers[0];
+    const typeKey = processed.headers.find((h) => h.toLowerCase().includes('type') || h.toLowerCase().includes('catégorie')) || brandKey;
+    const groupCounts = {};
+
+    processed.rows.forEach((item) => {
+        if (priceKey && item[priceKey]) totalVal += parsePrice(item[priceKey]);
+        const groupVal = (item[brandKey] || item[typeKey] || 'Autre').trim();
+        groupCounts[groupVal] = (groupCounts[groupVal] || 0) + 1;
+    });
+
+    const kpi = document.getElementById('kpi-container');
+    if (kpi) {
+        kpi.innerHTML = `
+            <div class="kpi-card">
+                <div class="kpi-icon kpi-blue"><i class="fas fa-tshirt"></i></div>
+                <div class="kpi-info">
+                    <span class="kpi-label">Stock Total (${sheetTitle})</span>
+                    <span class="kpi-value">${count}</span>
+                </div>
+            </div>
+            <div class="kpi-card">
+                <div class="kpi-icon kpi-green"><i class="fas fa-coins"></i></div>
+                <div class="kpi-info">
+                    <span class="kpi-label">Valorisation</span>
+                    <span class="kpi-value">${totalVal.toFixed(2)} €</span>
+                </div>
+            </div>`;
+    }
     renderCleanChart(groupCounts);
 }
 
