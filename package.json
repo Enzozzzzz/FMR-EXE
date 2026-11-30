@@ -3,14 +3,70 @@
   "version": "1.0.0",
   "description": "Application de gestion de stock FMR",
   "main": "main.js",
-  "scripts": {
-    "start": "electron-forge start",
-    "dist": "electron-builder",
-    "package": "electron-forge package",
-    "make": "electron-forge make"
-  },
   "author": "FMR",
   "license": "ISC",
+
+  "scripts": {
+    "start": "electron .",
+    "dist": "electron-builder",
+    "publish": "electron-builder --publish always"
+  },
+
+  "build": {
+    "appId": "com.fmr.backroom",
+    "productName": "Backroom",
+
+    "directories": {
+      "output": "dist"
+    },
+
+    "files": [
+      "**/*",
+      "!dist/*",
+      "!node_modules/.cache/*",
+      "!github/*",
+      "!out/*"
+    ],
+
+    "win": {
+      "target": [
+        {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        }
+      ],
+      "icon": "Logo-FMR.png"
+    },
+
+    "mac": {
+      "target": [
+        {
+          "target": "dmg",
+          "arch": [
+            "x64",
+            "arm64"
+          ]
+        }
+      ],
+      "icon": "Logo-FMR.png"
+    },
+
+    "nsis": {
+      "oneClick": false,
+      "allowToChangeInstallationDirectory": true
+    },
+
+    "publish": [
+      {
+        "provider": "github",
+        "owner": "Enzozzzzz",
+        "repo": "FMR-EXE"
+      }
+    ]
+  },
+
   "dependencies": {
     "electron-squirrel-startup": "^1.0.1",
     "electron-updater": "^6.8.11",
@@ -18,16 +74,9 @@
     "genai-key-storage-lite": "^0.1.15",
     "get-port": "^7.0.0"
   },
+
   "devDependencies": {
-    "@electron-forge/cli": "^7.11.2",
-    "@electron-forge/maker-deb": "^7.11.2",
-    "@electron-forge/maker-rpm": "^7.11.2",
-    "@electron-forge/maker-squirrel": "^7.11.2",
-    "@electron-forge/maker-zip": "^7.11.2",
-    "@electron-forge/plugin-auto-unpack-natives": "^7.11.2",
-    "@electron-forge/plugin-fuses": "^7.11.2",
-    "@electron/fuses": "^1.8.0",
-    "builder": "^5.0.0",
-    "electron": "^28.3.3"
+    "electron": "^28.3.3",
+    "electron-builder": "^26.18.0"
   }
 }
