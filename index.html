@@ -90,10 +90,6 @@
                                 <option value="price-desc">Prix décroissant</option>
                                 <option value="name-asc">Nom (A-Z)</option>
                             </select>
-
-                            <button type="button" id="toggle-inventory-carousel-btn" class="btn btn-tool" title="Basculer Grille / Carrousel">
-                                <i class="fas fa-film"></i> <span>Carrousel</span>
-                            </button>
                         </div>
                         
                         <div class="header-tools">
@@ -110,16 +106,7 @@
                     <nav id="breadcrumbs" aria-label="breadcrumb"></nav>
                 </div>
                 
-                <div class="inventory-carousel-wrapper" id="inventory-carousel-wrapper">
-                    <button type="button" class="carousel-nav-btn prev hidden" id="carousel-prev-btn" aria-label="Précédent">
-                        <i class="fas fa-chevron-left"></i>
-                    </button>
-                    <div class="inventory-grid" id="inventory-grid"></div>
-                    <button type="button" class="carousel-nav-btn next hidden" id="carousel-next-btn" aria-label="Suivant">
-                        <i class="fas fa-chevron-right"></i>
-                    </button>
-                </div>
-                <div class="carousel-dots" id="carousel-dots"></div>
+                <div class="inventory-grid" id="inventory-grid"></div>
                 <div class="pagination-container" id="pagination-controls"></div>
 
                 <div class="fab-container">
@@ -1035,7 +1022,6 @@
                         <div class="form-group">
                             <label for="sale-trans-type">Type de Transaction *</label>
                             <select id="sale-trans-type" required>
-                                <option value="" disabled selected>-- Choisir un type de transaction --</option>
                                 <option value="B2C">B to C (Particulier - TVA 20%)</option>
                                 <option value="B2B">B to B (0% TVA Exonérée)</option>
                                 <option value="DEPOT">Dépôt-Vente (TVA sur commission)</option>
@@ -1088,8 +1074,8 @@
                     </div>
 
                     <div class="tva-summary-box" style="margin-top:15px; padding:15px; background:var(--white); border-radius:8px; font-weight:600; display:flex; justify-content:space-between; flex-wrap:wrap; gap:10px;">
-                        <span>Assiette HT : <strong id="sale-calc-ht">—</strong></span>
-                        <span>TVA : <strong id="sale-calc-tva">—</strong></span>
+                        <span>Assiette HT : <strong id="sale-calc-ht">0.00 €</strong></span>
+                        <span>TVA : <strong id="sale-calc-tva">0.00 €</strong></span>
                         <span>Total Vente TTC : <strong id="sale-calc-ttc">0.00 €</strong></span>
                     </div>
 

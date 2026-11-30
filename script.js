@@ -1,5 +1,5 @@
 /* ========================================================================
-   BACKROOM by FMR - v17.3 (Gestion Avancée Annulations, Assignations, Dépôts, Prestas, Carrousel & Stats)
+   BACKROOM by FMR - v17.2 (Gestion Avancée Annulations, Assignations, Dépôts, Prestas)
    ======================================================================== */
 
 window.gapiClientLoaded = function() { googleApiManager.gapiClientLoaded(); };
@@ -108,8 +108,7 @@ let state = {
     headers: [], data: [], view: 'sheets', currentPage: 1, itemsPerPage: 12, formHeaders: [],
     comptaRawRows: [], expensesRawRows: [], projects: [], currentProjectChecklist: [],
     clients: [], prestations: [], agenda: [], allStock: [],
-    selectedClientIds: [],
-    isCarouselMode: localStorage.getItem('fmr_inventory_carousel') === 'true'
+    selectedClientIds: []
 };
 
 const els = {};
@@ -256,92 +255,10 @@ async function initializeApp() {
         });
     }
 
-    setupInventoryCarousel();
     setupSaleForms(); setupExpenseForms(); setupProjectEvents(); setupTheme(); setupClientEvents(); setupPrestationEvents(); setupBrevoEvents(); setupAgendaEvents();
 
     googleApiManager.initClient(updateAuthState);
     googleApiManager.loadGoogleScripts();
-}
-
-// --- CARROUSEL INVENTAIRE ---
-function setupInventoryCarousel() {
-    const toggleBtn = document.getElementById('toggle-inventory-carousel-btn');
-    const prevBtn = document.getElementById('carousel-prev-btn');
-    const nextBtn = document.getElementById('carousel-next-btn');
-
-    const applyCarouselMode = () => {
-        const enabled = Boolean(state.isCarouselMode);
-        localStorage.setItem('fmr_inventory_carousel', String(enabled));
-        if (els.grid) els.grid.classList.toggle('carousel-mode', enabled);
-        if (prevBtn) prevBtn.classList.toggle('hidden', !enabled);
-        if (nextBtn) nextBtn.classList.toggle('hidden', !enabled);
-        if (toggleBtn) {
-            toggleBtn.classList.toggle('active', enabled);
-            const span = toggleBtn.querySelector('span');
-            if (span) span.textContent = enabled ? 'Grille' : 'Carrousel';
-        }
-        updateCarouselControls();
-    };
-
-    if (toggleBtn) {
-        toggleBtn.addEventListener('click', () => {
-            state.isCarouselMode = !state.isCarouselMode;
-            applyCarouselMode();
-        });
-    }
-
-    if (prevBtn && els.grid) {
-        prevBtn.addEventListener('click', () => {
-            const step = Math.max(300, els.grid.clientWidth * 0.8);
-            els.grid.scrollBy({ left: -step, behavior: 'smooth' });
-        });
-    }
-
-    if (nextBtn && els.grid) {
-        nextBtn.addEventListener('click', () => {
-            const step = Math.max(300, els.grid.clientWidth * 0.8);
-            els.grid.scrollBy({ left: step, behavior: 'smooth' });
-        });
-    }
-
-    if (els.grid) {
-        els.grid.addEventListener('scroll', updateCarouselControls);
-    }
-
-    applyCarouselMode();
-}
-
-function updateCarouselControls() {
-    const dotsContainer = document.getElementById('carousel-dots');
-    const prevBtn = document.getElementById('carousel-prev-btn');
-    const nextBtn = document.getElementById('carousel-next-btn');
-
-    if (!state.isCarouselMode || !els.grid) {
-        if (dotsContainer) dotsContainer.innerHTML = '';
-        return;
-    }
-
-    const cards = Array.from(els.grid.children);
-    if (cards.length === 0) {
-        if (dotsContainer) dotsContainer.innerHTML = '';
-        if (prevBtn) prevBtn.disabled = true;
-        if (nextBtn) nextBtn.disabled = true;
-        return;
-    }
-
-    if (prevBtn) prevBtn.disabled = els.grid.scrollLeft <= 2;
-    if (nextBtn) nextBtn.disabled = els.grid.scrollLeft + els.grid.clientWidth >= els.grid.scrollWidth - 2;
-
-    if (dotsContainer) {
-        const maxScroll = Math.max(1, els.grid.scrollWidth - els.grid.clientWidth);
-        const dotCount = Math.min(cards.length, Math.max(1, Math.ceil(els.grid.scrollWidth / Math.max(280, els.grid.clientWidth))));
-        const activeIdx = maxScroll <= 2 ? 0 : Math.min(dotCount - 1, Math.round((els.grid.scrollLeft / maxScroll) * (dotCount - 1)));
-
-        dotsContainer.innerHTML = Array.from({ length: dotCount }, (_, i) => {
-            const targetScroll = (i / Math.max(1, dotCount - 1)) * maxScroll;
-            return `<button type="button" class="carousel-dot ${i === activeIdx ? 'active' : ''}" onclick="document.getElementById('inventory-grid').scrollTo({ left: ${targetScroll}, behavior: 'smooth' })" aria-label="Slide ${i + 1}"></button>`;
-        }).join('');
-    }
 }
 
 // --- OUTILS GLOBAUX POUR LES DATES ---
@@ -1997,54 +1914,13 @@ function initCalendar() {
 
 // --- FORMULAIRES DE VENTE ---
 function setupSaleForms() {
-    const saleModal = document.getElementById('sale-product-modal');
-    const salePriceInput = document.getElementById('sale-price');
-    const transTypeSelect = document.getElementById('sale-trans-type');
-    const paymentMethodSelect = document.getElementById('sale-payment-method');
-
+    const saleModal = document.getElementById('sale-product-modal'); const salePriceInput = document.getElementById('sale-price'); const transTypeSelect = document.getElementById('sale-trans-type'); const paymentMethodSelect = document.getElementById('sale-payment-method');
     const updateCalculations = () => {
-        if (!salePriceInput) return;
-        const ttc = parsePrice(salePriceInput.value);
-        const transType = transTypeSelect ? transTypeSelect.value : '';
-
-        const elTTC = document.getElementById('sale-calc-ttc');
-        const elHT = document.getElementById('sale-calc-ht');
-        const elTVA = document.getElementById('sale-calc-tva');
-
-        if (elTTC) elTTC.textContent = ttc.toFixed(2) + ' €';
-
-        // Tant qu'aucun type de transaction n'est sélectionné manuellement, pas de calcul de TVA
-        if (!transType) {
-            if (elHT) elHT.textContent = '—';
-            if (elTVA) elTVA.textContent = '—';
-            return;
-        }
-
-        let ht = 0, tva = 0;
-        if (transType === 'DEPOT') {
-            const ownerDue = parsePrice(document.getElementById('depot-owner-due')?.value);
-            const storeCommissionTTC = Math.max(0, ttc - ownerDue);
-            const commissionHT = storeCommissionTTC / 1.20;
-            tva = storeCommissionTTC - commissionHT;
-            ht = commissionHT;
-            const elGain = document.getElementById('depot-store-gain');
-            if (elGain) elGain.value = storeCommissionTTC.toFixed(2);
-        } else if (transType === 'B2B') {
-            ht = ttc;
-            tva = 0;
-        } else {
-            ht = ttc / 1.20;
-            tva = ttc - ht;
-        }
-
-        if (elHT) elHT.textContent = ht.toFixed(2) + ' €';
-        if (elTVA) elTVA.textContent = tva.toFixed(2) + ' €';
-
-        if (paymentMethodSelect && paymentMethodSelect.value === 'Différé') {
-            const paid = parsePrice(document.getElementById('diff-paid')?.value);
-            const elRest = document.getElementById('diff-rest');
-            if (elRest) elRest.value = Math.max(0, ttc - paid).toFixed(2);
-        }
+        if (!salePriceInput) return; const ttc = parsePrice(salePriceInput.value); const transType = transTypeSelect ? transTypeSelect.value : 'B2C'; let ht = 0, tva = 0;
+        if (transType === 'DEPOT') { const ownerDue = parsePrice(document.getElementById('depot-owner-due')?.value); const storeCommissionTTC = Math.max(0, ttc - ownerDue); const commissionHT = storeCommissionTTC / 1.20; tva = storeCommissionTTC - commissionHT; ht = commissionHT; const elGain = document.getElementById('depot-store-gain'); if (elGain) elGain.value = storeCommissionTTC.toFixed(2); } else if (transType === 'B2B') { ht = ttc; tva = 0; } else { ht = ttc / 1.20; tva = ttc - ht; }
+        const elTTC = document.getElementById('sale-calc-ttc'); const elHT = document.getElementById('sale-calc-ht'); const elTVA = document.getElementById('sale-calc-tva');
+        if (elTTC) elTTC.textContent = ttc.toFixed(2) + ' €'; if (elHT) elHT.textContent = ht.toFixed(2) + ' €'; if (elTVA) elTVA.textContent = tva.toFixed(2) + ' €';
+        if (paymentMethodSelect && paymentMethodSelect.value === 'Différé') { const paid = parsePrice(document.getElementById('diff-paid')?.value); const elRest = document.getElementById('diff-rest'); if (elRest) elRest.value = Math.max(0, ttc - paid).toFixed(2); }
     };
 
     if (saleModal) { saleModal.addEventListener('input', (e) => { if (e.target && (e.target.id === 'sale-price' || e.target.id === 'diff-paid' || e.target.id === 'depot-owner-due')) { updateCalculations(); } }); }
@@ -2054,20 +1930,8 @@ function setupSaleForms() {
     const saleForm = document.getElementById('sale-product-form');
     if (saleForm) {
         saleForm.addEventListener('submit', async (e) => {
-            e.preventDefault();
-            const submitBtn = saleForm.querySelector('button[type="submit"]');
-            const originalBtnHtml = submitBtn ? submitBtn.innerHTML : '';
-            const transType = transTypeSelect ? transTypeSelect.value : '';
-            if (!transType) {
-                showNotification("Veuillez sélectionner un type de transaction.", "error");
-                if (submitBtn) {
-                    submitBtn.classList.remove('btn-success-check');
-                    submitBtn.innerHTML = originalBtnHtml;
-                }
-                return;
-            }
-            if (submitBtn) { submitBtn.classList.add('btn-success-check'); submitBtn.innerHTML = '<i class="fas fa-check"></i> Vente validée !'; }
-            const rowIdx = parseInt(document.getElementById('sale-product-row-idx').value, 10); const productData = JSON.parse(document.getElementById('sale-product-details').value || '{}'); const ttc = parsePrice(salePriceInput.value); const payment = paymentMethodSelect.value; const linkedProjectId = document.getElementById('sale-project-link')?.value || ''; let ht = 0, tva = 0, detailsSpecifiques = "", clientOrCompany = "Client Particulier";
+            e.preventDefault(); const submitBtn = saleForm.querySelector('button[type="submit"]'); const originalBtnHtml = submitBtn ? submitBtn.innerHTML : ''; if (submitBtn) { submitBtn.classList.add('btn-success-check'); submitBtn.innerHTML = '<i class="fas fa-check"></i> Vente validée !'; }
+            const rowIdx = parseInt(document.getElementById('sale-product-row-idx').value, 10); const productData = JSON.parse(document.getElementById('sale-product-details').value || '{}'); const ttc = parsePrice(salePriceInput.value); const payment = paymentMethodSelect.value; const transType = transTypeSelect.value; const linkedProjectId = document.getElementById('sale-project-link')?.value || ''; let ht = 0, tva = 0, detailsSpecifiques = "", clientOrCompany = "Client Particulier";
             if (transType === 'DEPOT') { const owner = document.getElementById('depot-owner-name')?.value.trim() || 'Inconnu'; const due = parsePrice(document.getElementById('depot-owner-due')?.value); const commissionTTC = Math.max(0, ttc - due); ht = (commissionTTC / 1.20).toFixed(2); tva = (commissionTTC - (commissionTTC / 1.20)).toFixed(2); detailsSpecifiques += `[Dépôt: Dépositaire ${owner} | Dû: ${due.toFixed(2)}€ | Com Boutique TTC: ${commissionTTC.toFixed(2)}€] [STATUT_DEPOT: EN_ATTENTE] `; clientOrCompany = `Dépositaire: ${owner}`; } else if (transType === 'B2B') { ht = ttc.toFixed(2); tva = (0).toFixed(2); const company = document.getElementById('b2b-company-name')?.value.trim() || ''; detailsSpecifiques += `[B2B - Hors TVA: Sté ${company}] `; clientOrCompany = company; } else { ht = (ttc / 1.20).toFixed(2); tva = (ttc - (ttc / 1.20)).toFixed(2); }
             if (payment === 'Différé') { const client = document.getElementById('diff-client-name')?.value.trim() || ''; const paid = parsePrice(document.getElementById('diff-paid')?.value).toFixed(2); const rest = parsePrice(document.getElementById('diff-rest')?.value).toFixed(2); detailsSpecifiques += `[Différé: Client ${client} | Payé: ${paid}€ | Reste dû: ${rest}€] `; clientOrCompany = client; }
             if (linkedProjectId) { detailsSpecifiques += `[ProjetID:${linkedProjectId}] `; }
@@ -2225,49 +2089,13 @@ function updateProjectSelectOptions(selectId) {
 }
 
 function openSoldModal(rowIdx, item) {
-    const priceKey = detectBestPriceColumn(state.headers, [item]);
-    const defaultPrice = priceKey && item[priceKey] ? parsePrice(item[priceKey]) : 0;
-    document.getElementById('sale-product-row-idx').value = rowIdx;
-    document.getElementById('sale-product-details').value = JSON.stringify(item);
-
-    const salePriceEl = document.getElementById('sale-price');
-    if (salePriceEl) {
-        salePriceEl.value = defaultPrice > 0 ? defaultPrice.toFixed(2) : '';
-        salePriceEl.removeAttribute('readonly');
-        salePriceEl.removeAttribute('disabled');
-    }
-
-    const nameKey = state.headers.find(x => x.toLowerCase().includes('nom')) || state.headers[0];
-    const summaryEl = document.getElementById('sale-product-summary');
-    if (summaryEl) {
-        summaryEl.innerHTML = `<strong>Article :</strong> ${item[nameKey] || 'Sans nom'} (Dossier : ${state.currentSheet ? state.currentSheet.title : ''})`;
-    }
-
-    updateProjectSelectOptions('sale-project-link');
-    const paymentEl = document.getElementById('sale-payment-method');
-    const transEl = document.getElementById('sale-trans-type');
-    if (paymentEl) paymentEl.value = 'Carte';
-    if (transEl) transEl.value = ''; // Aucun type sélectionné par défaut
-
-    const diffBox = document.getElementById('diff-fields');
-    const b2bBox = document.getElementById('b2b-fields');
-    const depotBox = document.getElementById('depot-fields');
-    if (diffBox) diffBox.classList.add('hidden');
-    if (b2bBox) b2bBox.classList.add('hidden');
-    if (depotBox) depotBox.classList.add('hidden');
-
-    const elHT = document.getElementById('sale-calc-ht');
-    const elTVA = document.getElementById('sale-calc-tva');
-    const elTTC = document.getElementById('sale-calc-ttc');
-    if (elHT) elHT.textContent = '—';
-    if (elTVA) elTVA.textContent = '—';
-    if (elTTC) elTTC.textContent = (defaultPrice > 0 ? defaultPrice.toFixed(2) : '0.00') + ' €';
-
-    const modal = document.getElementById('sale-product-modal');
-    if (modal) {
-        modal.style.display = 'block';
-        setTimeout(() => { if (salePriceEl) { salePriceEl.focus(); salePriceEl.select(); } }, 150);
-    }
+    const priceKey = detectBestPriceColumn(state.headers, [item]); const defaultPrice = priceKey && item[priceKey] ? parsePrice(item[priceKey]) : 0;
+    document.getElementById('sale-product-row-idx').value = rowIdx; document.getElementById('sale-product-details').value = JSON.stringify(item);
+    const salePriceEl = document.getElementById('sale-price'); if (salePriceEl) { salePriceEl.value = defaultPrice > 0 ? defaultPrice.toFixed(2) : ''; salePriceEl.removeAttribute('readonly'); salePriceEl.removeAttribute('disabled'); }
+    const nameKey = state.headers.find(x => x.toLowerCase().includes('nom')) || state.headers[0]; const summaryEl = document.getElementById('sale-product-summary'); if (summaryEl) { summaryEl.innerHTML = `<strong>Article :</strong> ${item[nameKey] || 'Sans nom'} (Dossier : ${state.currentSheet ? state.currentSheet.title : ''})`; }
+    updateProjectSelectOptions('sale-project-link'); const paymentEl = document.getElementById('sale-payment-method'); const transEl = document.getElementById('sale-trans-type'); if (paymentEl) paymentEl.value = 'Carte'; if (transEl) transEl.value = 'B2C';
+    const diffBox = document.getElementById('diff-fields'); const b2bBox = document.getElementById('b2b-fields'); const depotBox = document.getElementById('depot-fields'); if (diffBox) diffBox.classList.add('hidden'); if (b2bBox) b2bBox.classList.add('hidden'); if (depotBox) depotBox.classList.add('hidden');
+    const modal = document.getElementById('sale-product-modal'); if (modal) { modal.style.display = 'block'; setTimeout(() => { if (salePriceEl) { salePriceEl.focus(); salePriceEl.select(); } }, 150); }
 }
 
 function getNextInvoiceNumber(dateInput) {
@@ -2850,10 +2678,7 @@ function updateAuthState(loggedIn) {
 }
 
 async function loadSpreadsheet(id) {
-    if (!id) return;
-    resetStatsView();
-    showNotification("Chargement et synchronisation globale...", "info");
-    const details = await googleApiManager.getSpreadsheetDetails(id);
+    if (!id) return; showNotification("Chargement et synchronisation globale...", "info"); const details = await googleApiManager.getSpreadsheetDetails(id);
     if (details) {
         state.currentSpreadsheetId = id; localStorage.setItem('spreadsheetId', id); state.spreadsheetDetails = details;
         if (els.sheetPrompt) els.sheetPrompt.classList.add('hidden'); if (els.app) els.app.style.display = 'block';
@@ -2903,7 +2728,7 @@ function renderSheetList() {
     state.spreadsheetDetails.sheets.forEach(sheet => {
         const title = sheet.properties.title; if([COMPTA_SHEET_NAME, PROJECTS_SHEET_NAME, EXPENSES_SHEET_NAME, CLIENTS_SHEET_NAME, PRESTATIONS_SHEET_NAME, AGENDA_SHEET_NAME].includes(title)) return; const sheetId = sheet.properties.sheetId; const card = document.createElement('div'); card.className = 'folder-card'; card.setAttribute('data-sheet-id', sheetId); card.setAttribute('data-sheet-title', title);
         card.innerHTML = `<div class="folder-icon-display"><i class="fas fa-folder"></i></div><div class="folder-details"><h3>${title}</h3><p id="sheet-count-${sheetId}" style="color:var(--gray); font-size:0.9em;"><i class="fas fa-circle-notch fa-spin"></i></p></div><div class="more-menu folder-actions"><button class="more-btn" type="button"><i class="fas fa-cog"></i></button><div class="more-content"><button class="more-item" type="button" onclick="window.openRenameModal(event, '${sheetId}', '${title}')"><i class="fas fa-edit"></i> Renommer</button><button class="more-item" type="button" onclick="window.deleteFolderSheet(event, '${sheetId}', '${title}')" style="color:var(--danger);"><i class="fas fa-trash"></i> Supprimer</button></div></div>`; els.grid.appendChild(card);
-    }); updateSheetRealCounts(); updateCarouselControls();
+    }); updateSheetRealCounts();
 }
 
 window.deleteFolderSheet = async function(e, sheetId, title) {
@@ -2922,15 +2747,15 @@ async function updateSheetRealCounts() {
 async function renderProductList() {
     if (!state.currentSheet || !els.grid) return; updateHeaderActions(); els.grid.innerHTML = '<div class="loading-overlay-grid"><i class="fas fa-circle-notch spinner-icon"></i><span>Synchronisation des produits...</span></div>';
     const rawData = await googleApiManager.getSheetData(state.currentSpreadsheetId, `${state.currentSheet.title}!A:Z`);
-    if(!rawData || rawData.length === 0) { els.grid.innerHTML = '<div class="no-products"><p>Dossier vide.</p></div>'; const pag = document.getElementById('pagination-controls'); if (pag) pag.innerHTML = ''; state.headers = []; state.data = []; updateCarouselControls(); return; }
+    if(!rawData || rawData.length === 0) { els.grid.innerHTML = '<div class="no-products"><p>Dossier vide.</p></div>'; const pag = document.getElementById('pagination-controls'); if (pag) pag.innerHTML = ''; state.headers = []; state.data = []; return; }
     const processed = findHeadersAndData(rawData); state.headers = processed.headers; state.data = processed.rows;
     const term = (els.search?.value || '').toLowerCase(); const priceFilter = document.getElementById('filter-stock-price')?.value || ''; const sortFilter = document.getElementById('filter-stock-sort')?.value || 'default'; const priceKey = detectBestPriceColumn(state.headers, state.data);
     let filtered = state.data.filter(item => { const matchesTerm = Object.values(item).some(v => String(v).toLowerCase().includes(term)); if (!matchesTerm) return false; if (priceFilter && priceKey) { const p = parsePrice(item[priceKey]); if (priceFilter === "0-30" && (p < 0 || p > 30)) return false; if (priceFilter === "30-70" && (p <= 30 || p > 70)) return false; if (priceFilter === "70-150" && (p <= 70 || p > 150)) return false; if (priceFilter === "150+" && p <= 150) return false; } return true; });
     if (sortFilter === "price-asc" && priceKey) { filtered.sort((a, b) => parsePrice(a[priceKey]) - parsePrice(b[priceKey])); } else if (sortFilter === "price-desc" && priceKey) { filtered.sort((a, b) => parsePrice(b[priceKey]) - parsePrice(a[priceKey])); } else if (sortFilter === "name-asc") { const nameKey = state.headers.find(x => x.toLowerCase().includes('nom')) || state.headers[0]; filtered.sort((a, b) => String(a[nameKey] || '').localeCompare(String(b[nameKey] || ''))); }
     const totalItems = filtered.length; const totalPages = Math.ceil(totalItems / state.itemsPerPage); if (state.currentPage > totalPages) state.currentPage = totalPages || 1; if (state.currentPage < 1) state.currentPage = 1;
     const start = (state.currentPage - 1) * state.itemsPerPage; const end = start + state.itemsPerPage; const paginatedItems = filtered.slice(start, end); els.grid.innerHTML = ''; 
-    if(totalItems === 0) { els.grid.innerHTML = '<div class="no-products"><p>Aucun résultat.</p></div>'; const pag = document.getElementById('pagination-controls'); if (pag) pag.innerHTML = ''; updateCarouselControls(); return; }
-    paginatedItems.forEach(item => { const card = document.createElement('div'); card.className = 'product-card'; card.dataset.row = item.gSheetRowIndex; card.innerHTML = createCardHTML(item); els.grid.appendChild(card); }); renderPaginationControls(totalPages); updateCarouselControls();
+    if(totalItems === 0) { els.grid.innerHTML = '<div class="no-products"><p>Aucun résultat.</p></div>'; const pag = document.getElementById('pagination-controls'); if (pag) pag.innerHTML = ''; return; }
+    paginatedItems.forEach(item => { const card = document.createElement('div'); card.className = 'product-card'; card.dataset.row = item.gSheetRowIndex; card.innerHTML = createCardHTML(item); els.grid.appendChild(card); }); renderPaginationControls(totalPages);
 }
 
 function renderPaginationControls(totalPages) {
@@ -3022,21 +2847,7 @@ function parseCSVString(str) { const arr = []; let quote = false; let col, c; fo
 function downloadFile(content, fileName, mimeType) { const blob = new Blob([content], { type: mimeType + ';charset=utf-8;' }); const url = URL.createObjectURL(blob); const link = document.createElement("a"); link.setAttribute("href", url); link.setAttribute("download", fileName); document.body.appendChild(link); link.click(); document.body.removeChild(link); }
 
 // Stats & Chart.js Dashboard optimisé
-function resetStatsView() {
-    if (mainChartInstance) {
-        mainChartInstance.destroy();
-        mainChartInstance = null;
-    }
-    const kpi = document.getElementById('kpi-container');
-    if (kpi) kpi.innerHTML = '<p style="text-align:center; width:100%; color:var(--gray);">Sélectionnez un dossier ci-dessus.</p>';
-    const chartBody = document.getElementById('main-chart');
-    if (chartBody) chartBody.innerHTML = '';
-    const selector = document.getElementById('stats-sheet-select');
-    if (selector) selector.value = '';
-}
-
 async function initStatsDashboard() {
-    resetStatsView();
     const selector = document.getElementById('stats-sheet-select'); if (!selector) return; selector.innerHTML = '<option value="">-- Choisir un dossier --</option>'; if (!state.spreadsheetDetails) return;
     state.spreadsheetDetails.sheets.forEach(sheet => { if([COMPTA_SHEET_NAME, PROJECTS_SHEET_NAME, EXPENSES_SHEET_NAME, CLIENTS_SHEET_NAME, PRESTATIONS_SHEET_NAME, AGENDA_SHEET_NAME].includes(sheet.properties.title)) return; const opt = document.createElement('option'); opt.value = sheet.properties.title; opt.textContent = sheet.properties.title; selector.appendChild(opt); }); selector.onchange = (e) => loadStatsForSheet(e.target.value);
 }
@@ -3057,8 +2868,9 @@ function renderCleanChart(dataObj) {
 
 function createPicker() { if (!window.google || !window.google.picker) return; const token = googleApiManager.gapi.client.getToken(); if (!token) return; const sheetPrompt = document.getElementById('sheet-prompt'); if (sheetPrompt) sheetPrompt.classList.add('hidden'); const view = new google.picker.View(google.picker.ViewId.SPREADSHEETS); const picker = new google.picker.PickerBuilder().setAppId(googleApiManager.CLIENT_ID.split('-')[0]).setOAuthToken(token.access_token).addView(view).setCallback((data) => { if (data[google.picker.Response.ACTION] === google.picker.Action.PICKED) { const id = data.docs[0].id; document.getElementById('spreadsheet-id-input').value = id; loadSpreadsheet(id); } else if (data[google.picker.Response.ACTION] === google.picker.Action.CANCEL) { if (sheetPrompt && !state.currentSpreadsheetId) { sheetPrompt.classList.remove('hidden'); } } }).build(); picker.setVisible(true); }
 function setupTheme() { const themeToggle = document.getElementById('theme-checkbox'); if(themeToggle) { themeToggle.addEventListener('change', () => { const t = themeToggle.checked ? 'dark' : 'light'; document.body.setAttribute('data-theme', t); localStorage.setItem('theme', t); }); const saved = localStorage.getItem('theme') || 'light'; document.body.setAttribute('data-theme', saved); themeToggle.checked = (saved === 'dark'); } }
-function showFMRConfirm(message) { return new Promise((resolve) => { let existingModal = document.getElementById('fmr-confirm-modal'); if (existingModal) existingModal.remove(); const modalHtml = `<div class="modal" id="fmr-confirm-modal" style="display: block; z-index: 30000 !important;"><div class="modal-content" style="max-width: 420px; text-align: center; padding: 10px;"><div class="modal-header" style="border-bottom: none; justify-content: center;"><h3 style="color: var(--danger); font-size: 1.2rem;"><i class="fas fa-exclamation-triangle"></i> Confirmation</h3></div><div class="modal-body" style="padding: 10px 20px 20px 20px; font-size: 1rem; color: var(--dark); font-weight: 600;">${message}</div><div class="modal-footer" style="border-top: none; justify-content: center; gap: 15px; padding-bottom: 20px;"><button type="button" class="btn btn-secondary" id="fmr-confirm-no">Annuler</button><button type="button" class="btn" id="fmr-confirm-yes" style="background-color: var(--danger); color: white;">Oui, confirmer</button></div></div></div>`; document.body.insertAdjacentHTML('beforeend', modalHtml); const modalEl = document.getElementById('fmr-confirm-modal'); const btnYes = document.getElementById('fmr-confirm-yes'); const btnNo = document.getElementById('fmr-confirm-no'); const cleanup = () => { if (modalEl) modalEl.remove(); }; btnYes.onclick = () => { cleanup(); resolve(true); }; btnNo.onclick = () => { cleanup(); resolve(false); }; modalEl.onclick = (e) => { if (e.target === modalEl) { cleanup(); resolve(false); } }; }); }
-function showNotification(msg, type='info') { const container = document.getElementById('notification-container'); if(!container) return; const n = document.createElement('div'); n.className = `notification ${type}`; n.innerHTML = `<i class="fas ${type==='success'?'fa-check-circle':type==='error'?'fa-exclamation-circle':'fa-info-circle'}"></i><span>${msg}</span>`; container.appendChild(n); const duration = msg.length > 50 ? 6000 : 3500; setTimeout(() => { n.style.opacity='0'; setTimeout(()=>n.remove(), 500); }, duration); }
-function handleApiError(e, ctx) { console.error(e); showNotification(`Erreur (${ctx})`, 'error'); }
-function closeModal(m) { if(m) m.style.display = 'none'; }
+function showFMRConfirm(message) { return new Promise((resolve) => { let existingModal = document.getElementById('fmr-confirm-modal'); if (existingModal) existingModal.remove(); const modalHtml = `<div class="modal" id="fmr-confirm-modal" style="display: block; z-index: 30000 !important;"><div class="modal-content" style="max-width: 420px; text-align: center; padding: 10px;"><div class="modal-header" style="border-bottom: none; justify-content: center;"><h3 style="color: var(--danger); font-size: 1.2rem;"><i class="fas fa-exclamation-triangle"></i> Confirmation</h3></div><div class="modal-body" style="padding: 10px 20px 20px 20px; font-size: 1rem; color: var(--dark); font-weight: 600;">${message}</div><div class="modal-footer" style="border-top: none; justify-content: center; gap: 15px; padding-bottom: 20px;"><button type="button" class="btn btn-secondary" id="fmr-cancel-btn" style="min-width: 110px;">Annuler</button><button type="button" class="btn btn-finish" id="fmr-ok-btn" style="background-color: var(--danger); margin-top:0; min-width: 110px;">Confirmer</button></div></div></div>`; document.body.insertAdjacentHTML('beforeend', modalHtml); const modalEl = document.getElementById('fmr-confirm-modal'); const okBtn = document.getElementById('fmr-ok-btn'); const cancelBtn = document.getElementById('fmr-cancel-btn'); const cleanup = (result) => { modalEl.remove(); resolve(result); }; okBtn.onclick = () => cleanup(true); cancelBtn.onclick = () => cleanup(false); modalEl.onclick = (e) => { if (e.target === modalEl) cleanup(false); }; }); }
+function showNotification(msg, type) { const div = document.createElement('div'); div.className = `notification ${type}`; div.innerHTML = `<div class="notification-content"><strong>${type==='error'?'Erreur':'Info'}</strong><br>${msg}</div><button class="close-notif">×</button>`; div.querySelector('.close-notif').onclick = () => div.remove(); const notifContainer = document.getElementById('notification-container'); if (notifContainer) notifContainer.appendChild(div); setTimeout(() => div.remove(), 4000); }
+function handleApiError(e, ctx) { if (e.status === 401 || e.status === 403) googleApiManager.handleLogin(); showNotification(`Erreur (${ctx})`, "error"); }
+function closeModal(modal) { if (modal) modal.style.display = 'none'; }
+
 document.addEventListener('DOMContentLoaded', initializeApp);
