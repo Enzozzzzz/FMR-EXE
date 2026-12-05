@@ -1,5 +1,5 @@
 /* ========================================================================
-   BACKROOM by FMR - v17.2 (Gestion Avancée Annulations, Assignations, Dépôts, Prestas)
+   FMR - v17.2 (Gestion Avancée Annulations, Assignations, Dépôts, Prestas)
    ======================================================================== */
 
 window.gapiClientLoaded = function() { googleApiManager.gapiClientLoaded(); };
@@ -38,7 +38,7 @@ const idbManager = {
     db: null,
     init: () => {
         return new Promise((resolve) => {
-            const req = indexedDB.open("BackroomFMR_IDB", 2);
+            const req = indexedDB.open("FMR_IDB", 2);
             req.onupgradeneeded = (e) => {
                 const db = e.target.result;
                 if (!db.objectStoreNames.contains("pendingSales")) db.createObjectStore("pendingSales", { keyPath: "id", autoIncrement: true });
@@ -59,7 +59,7 @@ function updateOfflineBadge() {
     idbManager.getPendingSales().then(items => {
         const badge = document.getElementById('offline-badge');
         if (badge) {
-            if (!navigator.onLine || items.length > 0) { badge.classList.remove('hidden'); badge.innerHTML = `<i class="fas fa-wifi-slash"></i> ${items.length} opération(s) en attente`; } 
+            if (!navigator.onLine || items.length > 0) { badge.classList.remove('hidden'); badge.innerHTML = `<i class="fas fa-wifi-slash"></i> ${items.length} opération(s) en attente`; }
             else { badge.classList.add('hidden'); }
         }
     });
@@ -73,7 +73,7 @@ async function syncPendingSales() {
     const pendings = await idbManager.getPendingSales();
     if (pendings.length === 0) return;
     for (const item of pendings) {
-        if (item.action === "soldProduct") { await googleApiManager.appendRow(state.currentSpreadsheetId, `${COMPTA_SHEET_NAME}!A:L`, item.comptaRow); if (item.originSheetId && item.rowIdx) { await googleApiManager.deleteRow(state.currentSpreadsheetId, item.originSheetId, item.rowIdx); } } 
+        if (item.action === "soldProduct") { await googleApiManager.appendRow(state.currentSpreadsheetId, `${COMPTA_SHEET_NAME}!A:L`, item.comptaRow); if (item.originSheetId && item.rowIdx) { await googleApiManager.deleteRow(state.currentSpreadsheetId, item.originSheetId, item.rowIdx); } }
         else if (item.action === "directSale") { await googleApiManager.appendRow(state.currentSpreadsheetId, `${COMPTA_SHEET_NAME}!A:L`, item.comptaRow); }
     }
     idbManager.clearPendingSales(); showNotification("Synchronisation terminée !", "success"); loadComptaData();
@@ -113,6 +113,19 @@ let state = {
 
 const els = {};
 
+function focusSheetIdInput() {
+    setTimeout(() => {
+        const sheetInp = document.getElementById('spreadsheet-id-input');
+        if (sheetInp) {
+            sheetInp.disabled = false;
+            sheetInp.readOnly = false;
+            sheetInp.style.pointerEvents = 'auto';
+            sheetInp.style.userSelect = 'text';
+            window.focus();
+            sheetInp.focus({ preventScroll: true });
+        }
+    }, 80);
+}
 async function initializeApp() {
     await idbManager.init();
     updateOfflineBadge();
@@ -127,6 +140,25 @@ async function initializeApp() {
     els.loginOverlay = document.getElementById('login-overlay');
     els.sheetPrompt = document.getElementById('sheet-prompt');
     els.sheetInput = document.getElementById('spreadsheet-id-input');
+
+    // Libérer le focus des <select> après sélection pour ne pas bloquer la frappe clavier
+    document.addEventListener('change', (e) => {
+        if (e.target && e.target.tagName === 'SELECT') {
+            e.target.blur();
+        }
+    });
+
+    // Sécuriser la prise de focus sur les champs texte au clic
+    document.addEventListener('mousedown', (e) => {
+        const field = e.target.closest('input, textarea');
+        if (field && !field.disabled && !field.readOnly) {
+            setTimeout(() => {
+                if (document.activeElement !== field) {
+                    field.focus();
+                }
+            }, 0);
+        }
+    }, true);
 
     const bindClick = (id, fn) => { const el = document.getElementById(id); if(el) el.addEventListener('click', fn); };
     const bindSubmit = (id, fn) => { const el = document.getElementById(id); if(el) el.addEventListener('submit', fn); };
@@ -156,8 +188,8 @@ async function initializeApp() {
     bindClick('fab-add-btn', () => els.fab.classList.toggle('active'));
     bindClick('add-product-fab-btn', openAddModal);
 
-    bindClick('add-folder-fab-btn', () => { 
-        const m = document.getElementById('create-sheet-modal'); 
+    bindClick('add-folder-fab-btn', () => {
+        const m = document.getElementById('create-sheet-modal');
         if(m) {
             const sel = document.getElementById('sheet-template');
             if (sel) {
@@ -174,7 +206,7 @@ async function initializeApp() {
                     const grp = document.getElementById('custom-headers-group'); const inp = document.getElementById('custom-headers');
                     if (sel.value === 'custom') { grp.style.display = 'block'; inp.required = true; } else { grp.style.display = 'none'; inp.required = false; }
                 };
-                sel.onchange(); 
+                sel.onchange();
             }
             m.style.display = 'block'; setTimeout(() => document.getElementById('sheet-name')?.focus(), 50);
         }
@@ -213,7 +245,7 @@ async function initializeApp() {
         document.getElementById('depot-boutique-view')?.classList.remove('hidden'); document.getElementById('depot-vendu-view')?.classList.add('hidden');
     });
     bindClick('view-depot-vendu-btn', () => {
-        document.getElementById('view-depot-vendu-btn')?.classList.add('active'); document.getElementById('view-depot-boutique-btn')?.classList.remove('active');
+        document.getElementById('view-depot-boutique-btn')?.classList.remove('active'); document.getElementById('view-depot-vendu-btn')?.classList.add('active');
         document.getElementById('depot-boutique-view')?.classList.add('hidden'); document.getElementById('depot-vendu-view')?.classList.remove('hidden');
     });
 
@@ -264,7 +296,7 @@ async function initializeApp() {
 // --- OUTILS GLOBAUX POUR LES DATES ---
 function parseFMRDate(d) {
     if (!d) return null;
-    let strD = String(d).trim().split(' ')[0]; 
+    let strD = String(d).trim().split(' ')[0];
     if (strD.includes('/')) {
         const parts = strD.split('/');
         if (parts.length === 3) {
@@ -465,7 +497,7 @@ const BREVO_CAMPAIGN_TEMPLATES = {
 };
 
 const brevoManager = {
-  getConfig: () => {
+    getConfig: () => {
         let savedName = localStorage.getItem('brevo_sender_name') || 'FMR';
         if (savedName === 'Backroom by FMR') savedName = 'FMR';
         return {
@@ -1200,7 +1232,7 @@ function setupBrevoEvents() {
             }
             const selectedClients = state.clients.filter(c => state.selectedClientIds.includes(c.id));
             const withEmailCount = selectedClients.filter(c => (c.email || brevoManager.parseContact(c.contact).email)).length;
-            document.getElementById('brevo-campaign-recipients-info').innerHTML = 
+            document.getElementById('brevo-campaign-recipients-info').innerHTML =
                 `<i class="fas fa-users" style="color:var(--primary);"></i> <strong>${selectedClients.length} client(s) sélectionné(s) (${withEmailCount} avec email) :</strong> ` +
                 selectedClients.map(c => c.name).join(', ');
             document.getElementById('brevo-campaign-modal').style.display = 'block';
@@ -1339,7 +1371,7 @@ window.triggerPrestationFinishedNotification = function(prestOrId) {
     `;
 
     document.getElementById('notif-prest-subject').value = 'Votre pièce personnalisée est prête ! - FMR';
-    document.getElementById('notif-prest-message').value = 
+    document.getElementById('notif-prest-message').value =
         `Bonjour ${client.name},\n\nBonne nouvelle ! Votre ${(prest.typePrest || 'prestation').toLowerCase()} (${prest.demande || ''}) est terminée et vous attend chez FMR.\n\nÀ très vite en boutique !\n\nFMR`;
 
     document.getElementById('brevo-prestation-done-modal').style.display = 'block';
@@ -1561,10 +1593,10 @@ window.handlePrestDrop = async function(e, targetStatus) {
 function renderPrestationsKanban() {
     const colsCmd = { "À traiter": document.getElementById('kanban-col-cmd-atraiter'), "En cours": document.getElementById('kanban-col-cmd-encours'), "Prêt": document.getElementById('kanban-col-cmd-pret'), "Terminé": document.getElementById('kanban-col-cmd-termine') };
     const colsSrc = { "À traiter": document.getElementById('kanban-col-src-atraiter'), "En cours": document.getElementById('kanban-col-src-encours'), "Prêt": document.getElementById('kanban-col-src-pret'), "Terminé": document.getElementById('kanban-col-src-termine') };
-    
+
     Object.values(colsCmd).forEach(c => { if(c) c.innerHTML = ''; });
     Object.values(colsSrc).forEach(c => { if(c) c.innerHTML = ''; });
-    
+
     const countsCmd = { "À traiter": 0, "En cours": 0, "Prêt": 0, "Terminé": 0 };
     const countsSrc = { "À traiter": 0, "En cours": 0, "Prêt": 0, "Terminé": 0 };
     const archivedPrestations = [];
@@ -1578,7 +1610,7 @@ function renderPrestationsKanban() {
         }
 
         const col = isCommande ? colsCmd[p.status] : colsSrc[p.status];
-        
+
         if (isCommande) { countsCmd[p.status] = (countsCmd[p.status] || 0) + 1; }
         else { countsSrc[p.status] = (countsSrc[p.status] || 0) + 1; }
 
@@ -1591,7 +1623,7 @@ function renderPrestationsKanban() {
             const paiementBadge = p.paiement === 'Payé'
                 ? `<span style="background:var(--success); color:white; padding:3px 6px; border-radius:6px; font-size:0.7rem; font-weight:700;"><i class="fas fa-check"></i> Payé</span>`
                 : `<button type="button" onclick="event.stopPropagation(); togglePrestationPaymentStatus('${p.id}')" style="background:var(--danger); color:white; border:none; padding:3px 7px; border-radius:6px; font-size:0.7rem; font-weight:700; cursor:pointer;" title="Cliquer pour passer en Payé"><i class="fas fa-times"></i> Non payé</button>`;
-            
+
             let customHtml = '';
             if (isCommande) {
                 let imgHtml = p.photoPiece ? `<img src="${convertDriveImage(p.photoPiece)}" style="width:100%; height:120px; object-fit:cover; border-radius:6px; margin-bottom:8px;" alt="Pièce originale">` : '';
@@ -1682,53 +1714,53 @@ async function ensureAgendaSheetExists() {
 
 function setupAgendaEvents() {
     const addAgendaBtn = document.getElementById('add-agenda-btn');
-    if (addAgendaBtn) { 
-        addAgendaBtn.addEventListener('click', () => { 
-            document.getElementById('agenda-edit-id').value = ''; 
-            document.getElementById('agenda-form').reset(); 
-            document.getElementById('agenda-delete-btn-container').style.display = 'none'; 
-            const modal = document.getElementById('agenda-modal'); 
-            if(modal) modal.style.display = 'block'; 
-        }); 
+    if (addAgendaBtn) {
+        addAgendaBtn.addEventListener('click', () => {
+            document.getElementById('agenda-edit-id').value = '';
+            document.getElementById('agenda-form').reset();
+            document.getElementById('agenda-delete-btn-container').style.display = 'none';
+            const modal = document.getElementById('agenda-modal');
+            if(modal) modal.style.display = 'block';
+        });
     }
-    
+
     const agendaForm = document.getElementById('agenda-form');
     if (agendaForm) {
         agendaForm.addEventListener('submit', async (e) => {
-            e.preventDefault(); 
-            const editId = document.getElementById('agenda-edit-id')?.value; 
-            
+            e.preventDefault();
+            const editId = document.getElementById('agenda-edit-id')?.value;
+
             const rawStart = document.getElementById('agenda-start')?.value || '';
             const timeStart = document.getElementById('agenda-time-start')?.value || '';
             const finalStart = timeStart ? `${rawStart}T${timeStart}` : rawStart;
 
             let rawEnd = document.getElementById('agenda-end')?.value || '';
             const timeEnd = document.getElementById('agenda-time-end')?.value || '';
-            
+
             if (timeEnd && !rawEnd) {
-                rawEnd = rawStart; 
+                rawEnd = rawStart;
             }
             const finalEnd = rawEnd ? (timeEnd ? `${rawEnd}T${timeEnd}` : rawEnd) : '';
 
-            const agObj = [ 
-                editId || Date.now().toString(), 
-                document.getElementById('agenda-title')?.value || '', 
-                finalStart, 
-                finalEnd, 
-                document.getElementById('agenda-type')?.value || 'Autre', 
-                document.getElementById('agenda-desc')?.value || '' 
+            const agObj = [
+                editId || Date.now().toString(),
+                document.getElementById('agenda-title')?.value || '',
+                finalStart,
+                finalEnd,
+                document.getElementById('agenda-type')?.value || 'Autre',
+                document.getElementById('agenda-desc')?.value || ''
             ];
-            
+
             await ensureAgendaSheetExists();
-            if (editId) { 
-                const existing = state.agenda.find(a => a.id === editId); 
-                if (existing) await googleApiManager.updateRow(state.currentSpreadsheetId, `${AGENDA_SHEET_NAME}!A${existing.rowIndex}:F${existing.rowIndex}`, agObj); 
-            } else { 
-                await googleApiManager.appendRow(state.currentSpreadsheetId, `${AGENDA_SHEET_NAME}!A:F`, agObj); 
+            if (editId) {
+                const existing = state.agenda.find(a => a.id === editId);
+                if (existing) await googleApiManager.updateRow(state.currentSpreadsheetId, `${AGENDA_SHEET_NAME}!A${existing.rowIndex}:F${existing.rowIndex}`, agObj);
+            } else {
+                await googleApiManager.appendRow(state.currentSpreadsheetId, `${AGENDA_SHEET_NAME}!A:F`, agObj);
             }
-            document.getElementById('agenda-modal').style.display = 'none'; 
-            showNotification("Événement enregistré !", "success"); 
-            await preloadAllDataInBackground(); 
+            document.getElementById('agenda-modal').style.display = 'none';
+            showNotification("Événement enregistré !", "success");
+            await preloadAllDataInBackground();
             initCalendar();
         });
     }
@@ -1743,13 +1775,13 @@ window.deleteAgendaEvent = async function() {
 };
 
 function initCalendar() {
-    const calendarEl = document.getElementById('calendar'); 
-    if (!calendarEl || !window.FullCalendar) return; 
-    
+    const calendarEl = document.getElementById('calendar');
+    if (!calendarEl || !window.FullCalendar) return;
+
     try {
-        if (calendarInstance) calendarInstance.destroy(); 
+        if (calendarInstance) calendarInstance.destroy();
     } catch(e) {}
-    
+
     const events = [];
 
     const getExclusiveEndStr = (dateObj) => {
@@ -1759,8 +1791,8 @@ function initCalendar() {
         return formatDateForFC(dt);
     };
 
-    state.projects.forEach(p => { 
-        if (p.status !== 'Publié' && p.end) { 
+    state.projects.forEach(p => {
+        if (p.status !== 'Publié' && p.end) {
             const startDt = parseFMRDate(p.start);
             const endDt = parseFMRDate(p.end);
             const startIso = formatDateForFC(startDt) || formatDateForFC(endDt);
@@ -1769,25 +1801,25 @@ function initCalendar() {
                 endIso = getExclusiveEndStr(endDt);
             }
             if (startIso) {
-                events.push({ id: 'proj_' + p.id, title: '📌 [Projet] ' + p.name, start: startIso, end: (endIso && endIso !== startIso) ? endIso : undefined, allDay: true, backgroundColor: 'var(--primary)', borderColor: 'var(--primary)' }); 
+                events.push({ id: 'proj_' + p.id, title: '📌 [Projet] ' + p.name, start: startIso, end: (endIso && endIso !== startIso) ? endIso : undefined, allDay: true, backgroundColor: 'var(--primary)', borderColor: 'var(--primary)' });
             }
-        } 
+        }
     });
 
-    state.prestations.forEach(p => { 
-        if (p.status !== 'Terminé' && p.date) { 
+    state.prestations.forEach(p => {
+        if (p.status !== 'Terminé' && p.date) {
             const dt = parseFMRDate(p.date);
-            const isoDate = formatDateForFC(dt); 
+            const isoDate = formatDateForFC(dt);
             if (isoDate) {
                 const cName = getPrestationClientDisplayName(p);
-                events.push({ id: 'prest_' + p.id, title: '✂️ [Presta] ' + cName, start: isoDate, allDay: true, backgroundColor: 'var(--info)', borderColor: 'var(--info)' }); 
-            } 
-        } 
+                events.push({ id: 'prest_' + p.id, title: '✂️ [Presta] ' + cName, start: isoDate, allDay: true, backgroundColor: 'var(--info)', borderColor: 'var(--info)' });
+            }
+        }
     });
 
-    state.agenda.forEach(a => { 
-        let color = 'var(--success)'; if (a.type === 'Rappel') color = 'var(--danger)'; if (a.type === 'Tâche') color = 'var(--gray)'; 
-        
+    state.agenda.forEach(a => {
+        let color = 'var(--success)'; if (a.type === 'Rappel') color = 'var(--danger)'; if (a.type === 'Tâche') color = 'var(--gray)';
+
         let startIso = a.start;
         let isAllDay = true;
 
@@ -1811,30 +1843,30 @@ function initCalendar() {
         }
 
         if (startIso) {
-            events.push({ 
-                id: 'agenda_' + a.id, 
-                title: a.title, 
-                start: startIso, 
-                end: (endIso && endIso !== startIso) ? endIso : undefined, 
-                allDay: isAllDay, 
-                backgroundColor: color, 
-                borderColor: color 
-            }); 
+            events.push({
+                id: 'agenda_' + a.id,
+                title: a.title,
+                start: startIso,
+                end: (endIso && endIso !== startIso) ? endIso : undefined,
+                allDay: isAllDay,
+                backgroundColor: color,
+                borderColor: color
+            });
         }
     });
-    
-    calendarInstance = new FullCalendar.Calendar(calendarEl, { 
-        locale: 'fr', 
-        initialView: 'dayGridMonth', 
-        headerToolbar: { left: 'prev,next today', center: 'title', right: 'dayGridMonth,timeGridWeek,timeGridDay' }, 
-        buttonText: { today: "Aujourd'hui", month: 'Mois', week: 'Semaine', day: 'Jour' }, 
-        events: events, 
-        height: 'auto', 
-        dateClick: function(info) { 
-            document.getElementById('agenda-edit-id').value = ''; 
-            document.getElementById('agenda-form').reset(); 
-            document.getElementById('agenda-delete-btn-container').style.display = 'none'; 
-            
+
+    calendarInstance = new FullCalendar.Calendar(calendarEl, {
+        locale: 'fr',
+        initialView: 'dayGridMonth',
+        headerToolbar: { left: 'prev,next today', center: 'title', right: 'dayGridMonth,timeGridWeek,timeGridDay' },
+        buttonText: { today: "Aujourd'hui", month: 'Mois', week: 'Semaine', day: 'Jour' },
+        events: events,
+        height: 'auto',
+        dateClick: function(info) {
+            document.getElementById('agenda-edit-id').value = '';
+            document.getElementById('agenda-form').reset();
+            document.getElementById('agenda-delete-btn-container').style.display = 'none';
+
             let dStr = info.dateStr;
             let tStr = '';
             if (dStr.includes('T')) {
@@ -1842,26 +1874,26 @@ function initCalendar() {
                 dStr = pts[0];
                 tStr = pts[1].substring(0, 5);
             }
-            document.getElementById('agenda-start').value = dStr; 
+            document.getElementById('agenda-start').value = dStr;
             document.getElementById('agenda-time-start').value = tStr;
             document.getElementById('agenda-end').value = '';
             document.getElementById('agenda-time-end').value = '';
-            
-            const modal = document.getElementById('agenda-modal'); if(modal) modal.style.display = 'block'; 
-        }, 
-        eventClick: function(info) { 
-            const evId = info.event.id; 
-            if (evId.startsWith('proj_')) { 
-                openProjectDetailsModal(evId.replace('proj_', '')); 
-            } else if (evId.startsWith('prest_')) { 
-                editPrestation(evId.replace('prest_', '')); 
-            } else if (evId.startsWith('agenda_')) { 
-                const agId = evId.replace('agenda_', ''); 
-                const ag = state.agenda.find(x => x.id === agId); 
-                if (ag) { 
-                    document.getElementById('agenda-edit-id').value = ag.id; 
-                    document.getElementById('agenda-title').value = ag.title; 
-                    
+
+            const modal = document.getElementById('agenda-modal'); if(modal) modal.style.display = 'block';
+        },
+        eventClick: function(info) {
+            const evId = info.event.id;
+            if (evId.startsWith('proj_')) {
+                openProjectDetailsModal(evId.replace('proj_', ''));
+            } else if (evId.startsWith('prest_')) {
+                editPrestation(evId.replace('prest_', ''));
+            } else if (evId.startsWith('agenda_')) {
+                const agId = evId.replace('agenda_', '');
+                const ag = state.agenda.find(x => x.id === agId);
+                if (ag) {
+                    document.getElementById('agenda-edit-id').value = ag.id;
+                    document.getElementById('agenda-title').value = ag.title;
+
                     let startVal = ag.start || '';
                     let timeStartVal = '';
                     if (startVal.includes('T')) {
@@ -1873,13 +1905,13 @@ function initCalendar() {
                         startVal = parts[0];
                         timeStartVal = parts[1].substring(0, 5);
                     }
-                    
+
                     if (startVal.includes('/')) {
                         const p = startVal.split('/');
                         if(p.length === 3) startVal = `${p[2]}-${p[1].padStart(2,'0')}-${p[0].padStart(2,'0')}`;
                     }
 
-                    document.getElementById('agenda-start').value = startVal; 
+                    document.getElementById('agenda-start').value = startVal;
                     document.getElementById('agenda-time-start').value = timeStartVal;
 
                     let endVal = ag.end || '';
@@ -1897,18 +1929,18 @@ function initCalendar() {
                         const p = endVal.split('/');
                         if(p.length === 3) endVal = `${p[2]}-${p[1].padStart(2,'0')}-${p[0].padStart(2,'0')}`;
                     }
-                    
-                    document.getElementById('agenda-end').value = endVal; 
+
+                    document.getElementById('agenda-end').value = endVal;
                     document.getElementById('agenda-time-end').value = timeEndVal;
 
-                    document.getElementById('agenda-type').value = ag.type || 'Autre'; 
-                    document.getElementById('agenda-desc').value = ag.desc || ''; 
-                    document.getElementById('agenda-delete-btn-container').style.display = 'block'; 
-                    document.getElementById('agenda-modal').style.display = 'block'; 
-                } 
-            } 
-        } 
-    }); 
+                    document.getElementById('agenda-type').value = ag.type || 'Autre';
+                    document.getElementById('agenda-desc').value = ag.desc || '';
+                    document.getElementById('agenda-delete-btn-container').style.display = 'block';
+                    document.getElementById('agenda-modal').style.display = 'block';
+                }
+            }
+        }
+    });
     calendarInstance.render();
 }
 
@@ -2016,23 +2048,23 @@ function setupSaleForms() {
 
             const originSheet = row[1];
             const rawJson = row[10];
-            
+
             if (type === 'suppression') {
-                const sheetDetails = await googleApiManager.getSpreadsheetDetails(state.currentSpreadsheetId); 
+                const sheetDetails = await googleApiManager.getSpreadsheetDetails(state.currentSpreadsheetId);
                 const comptaSheet = sheetDetails.sheets.find(s=>s.properties.title===COMPTA_SHEET_NAME);
                 if(comptaSheet) { await googleApiManager.deleteRow(state.currentSpreadsheetId, comptaSheet.properties.sheetId, rowIndex); showNotification("Ligne supprimée de la compta !", "success"); }
             } else {
                 if (originSheet && rawJson && rawJson !== "{}") {
                     const productData = JSON.parse(rawJson);
-                    delete productData.gSheetRowIndex; delete productData.sheetTitle; 
+                    delete productData.gSheetRowIndex; delete productData.sheetTitle;
                     const valuesToRestore = Object.values(productData);
                     await googleApiManager.appendRow(state.currentSpreadsheetId, `${originSheet}!A:A`, valuesToRestore);
                 }
-                
+
                 let newStatus = "ANNULE";
                 if(type === 'avoir') newStatus = "AVOIR";
                 if(type === 'echange') newStatus = "ECHANGE";
-                
+
                 await googleApiManager.updateRow(state.currentSpreadsheetId, `${COMPTA_SHEET_NAME}!L${rowIndex}`, [newStatus]);
 
                 if(type === 'echange') {
@@ -2040,7 +2072,7 @@ function setupSaleForms() {
                     const exchName = document.getElementById('exch-name').value;
                     const exchRef = document.getElementById('exch-ref').value;
                     const exchPrice = document.getElementById('exch-price').value;
-                    
+
                     const rawData = await googleApiManager.getSheetData(state.currentSpreadsheetId, `${exchSheet}!A1:Z1`);
                     if(rawData && rawData[0]) {
                         const headers = rawData[0];
@@ -2127,11 +2159,11 @@ function openSoldModal(rowIdx, item) {
     const salePriceEl = document.getElementById('sale-price'); if (salePriceEl) { salePriceEl.value = defaultPrice > 0 ? defaultPrice.toFixed(2) : ''; salePriceEl.removeAttribute('readonly'); salePriceEl.removeAttribute('disabled'); }
     const nameKey = state.headers.find(x => x.toLowerCase().includes('nom')) || state.headers[0]; const summaryEl = document.getElementById('sale-product-summary'); if (summaryEl) { summaryEl.innerHTML = `<strong>Article :</strong> ${item[nameKey] || 'Sans nom'} (Dossier : ${state.currentSheet ? state.currentSheet.title : ''})`; }
     updateProjectSelectOptions('sale-project-link'); const paymentEl = document.getElementById('sale-payment-method'); const transEl = document.getElementById('sale-trans-type');
-if (transEl) transEl.value = '';
-const elHT = document.getElementById('sale-calc-ht');
-const elTVA = document.getElementById('sale-calc-tva');
-if (elHT) elHT.textContent = '—';
-if (elTVA) elTVA.textContent = '—';
+    if (transEl) transEl.value = '';
+    const elHT = document.getElementById('sale-calc-ht');
+    const elTVA = document.getElementById('sale-calc-tva');
+    if (elHT) elHT.textContent = '—';
+    if (elTVA) elTVA.textContent = '—';
     const diffBox = document.getElementById('diff-fields'); const b2bBox = document.getElementById('b2b-fields'); const depotBox = document.getElementById('depot-fields'); if (diffBox) diffBox.classList.add('hidden'); if (b2bBox) b2bBox.classList.add('hidden'); if (depotBox) depotBox.classList.add('hidden');
     const modal = document.getElementById('sale-product-modal'); if (modal) { modal.style.display = 'block'; setTimeout(() => { if (salePriceEl) { salePriceEl.focus(); salePriceEl.select(); } }, 150); }
 }
@@ -2247,21 +2279,21 @@ function renderFilteredCompta() {
 
     const now = new Date();
     const filtered = state.comptaRawRows.filter(r => {
-        const status = r[11] || "VALID"; 
+        const status = r[11] || "VALID";
         if (statusFilter && statusFilter === "VALID" && status !== "VALID") return false;
         if (statusFilter && statusFilter === "ANNULE" && status === "VALID") return false;
-        if (typeFilter && String(r[8]) !== typeFilter) return false; 
+        if (typeFilter && String(r[8]) !== typeFilter) return false;
         if (paymentFilter && !String(r[7]).includes(paymentFilter)) return false;
         if (period !== 'all') { const dateStr = r[0]; const parts = dateStr.split(/[/ :]/); if (parts.length >= 3) { const rowDate = new Date(parts[2], parts[1] - 1, parts[0]); if (period === 'month' && (rowDate.getMonth() !== now.getMonth() || rowDate.getFullYear() !== now.getFullYear())) return false; if (period === 'quarter') { const qNow = Math.floor(now.getMonth() / 3); const qRow = Math.floor(rowDate.getMonth() / 3); if (qNow !== qRow || rowDate.getFullYear() !== now.getFullYear()) return false; } if (period === 'year' && rowDate.getFullYear() !== now.getFullYear()) return false; } } return true;
     });
 
     let html = ''; let totalTTC = 0, totalHT = 0, totalTVA = 0, totalDueDiff = 0;
     filtered.slice().reverse().forEach(r => {
-        const isAnnule = (r[11] === "ANNULE" || r[11] === "AVOIR" || r[11] === "ECHANGE"); 
+        const isAnnule = (r[11] === "ANNULE" || r[11] === "AVOIR" || r[11] === "ECHANGE");
         const ttc = parseFloat(r[4]) || 0; const ht = parseFloat(r[5]) || 0; const tva = parseFloat(r[6]) || 0;
         const isDiff = String(r[7]).includes('Différé') && !isAnnule; const isSettled = String(r[9]).includes('SOLDE REGLÉ');
         if (!isAnnule) { totalTTC += ttc; totalHT += ht; totalTVA += tva; if (isDiff && !isSettled) { const m = String(r[9]).match(/Reste dû:\s*([\d\.]+)€/); if(m) totalDueDiff += parseFloat(m[1]) || 0; } }
-        
+
         html += `
             <tr class="${isAnnule ? 'row-annule' : ''}">
                 <td>${r[0] || '-'}</td><td><span class="product-ref-badge" style="position:static;">${r[1] || ''} | ${r[2] || '-'}</span></td><td><strong>${r[3] || '-'}</strong></td><td><span class="product-category">${r[8] || '-'}</span></td><td>${r[7] || '-'}</td><td class="text-right font-bold">${ttc.toFixed(2)} €</td><td class="text-right">${ht.toFixed(2)} €</td><td class="text-right" style="color:var(--gray);">${tva.toFixed(2)} €</td><td style="font-size:0.85rem;">${r[9] || '-'} ${isAnnule ? `<strong style="color:var(--danger);">[${r[11]}]</strong>` : ''}</td>
@@ -2323,9 +2355,9 @@ function exportFEC() {
 }
 
 function renderDepotsBilan() {
-    const depotRows = state.comptaRawRows.filter(r => String(r[8]).includes('DEPOT') && r[11] === "VALID"); 
-    const tbodyVendu = document.getElementById('depots-table-body'); 
-    const kpiContainer = document.getElementById('depot-kpis'); 
+    const depotRows = state.comptaRawRows.filter(r => String(r[8]).includes('DEPOT') && r[11] === "VALID");
+    const tbodyVendu = document.getElementById('depots-table-body');
+    const kpiContainer = document.getElementById('depot-kpis');
     if (tbodyVendu && kpiContainer) {
         if (depotRows.length === 0) { tbodyVendu.innerHTML = '<tr><td colspan="7" style="text-align:center;">Aucune vente en dépôt-vente.</td></tr>'; kpiContainer.innerHTML = ''; }
         else {
@@ -2382,15 +2414,15 @@ window.unsettleDepot = async function(rowIndex) {
 function checkProjectDeadlines() {
     if (!state.projects || state.projects.length === 0) return;
     const today = new Date(); today.setHours(0, 0, 0, 0); let alerts = [];
-    state.projects.forEach(p => { 
-        if (p.status === 'Publié' || !p.end) return; 
-        const dl = parseFMRDate(p.end); 
+    state.projects.forEach(p => {
+        if (p.status === 'Publié' || !p.end) return;
+        const dl = parseFMRDate(p.end);
         if (!dl) return;
-        dl.setHours(0, 0, 0, 0); 
-        const diffDays = Math.ceil((dl - today) / (1000 * 60 * 60 * 24)); 
-        if (diffDays < 0) { alerts.push(`🚨 <strong>${p.name}</strong> : En retard (${p.end})`); } 
-        else if (diffDays === 0) { alerts.push(`⚠️ <strong>${p.name}</strong> : À terminer AUJOURD'HUI`); } 
-        else if (diffDays > 0 && diffDays <= 3) { alerts.push(`⏳ <strong>${p.name}</strong> : J-${diffDays} (${p.end})`); } 
+        dl.setHours(0, 0, 0, 0);
+        const diffDays = Math.ceil((dl - today) / (1000 * 60 * 60 * 24));
+        if (diffDays < 0) { alerts.push(`🚨 <strong>${p.name}</strong> : En retard (${p.end})`); }
+        else if (diffDays === 0) { alerts.push(`⚠️ <strong>${p.name}</strong> : À terminer AUJOURD'HUI`); }
+        else if (diffDays > 0 && diffDays <= 3) { alerts.push(`⏳ <strong>${p.name}</strong> : J-${diffDays} (${p.end})`); }
     });
     if (alerts.length > 0) { const displayAlerts = alerts.slice(0, 4); let msg = displayAlerts.join('<br><br>'); if (alerts.length > 4) { msg += `<br><br><em>+ ${alerts.length - 4} autre(s) projet(s) urgent(s)</em>`; } setTimeout(() => { showNotification(`<div style="font-size: 0.95rem; line-height: 1.4;"><strong>Rappel des Deadlines :</strong><br><br>${msg}</div>`, "info"); }, 2500); }
 }
@@ -2408,11 +2440,11 @@ async function loadProjectsFromSheet() {
     if (!state.currentSpreadsheetId) return; await ensureProjectsSheetExists();
     const rawData = await googleApiManager.getSheetData(state.currentSpreadsheetId, `${PROJECTS_SHEET_NAME}!A:N`);
     if (!rawData || rawData.length < 2) { state.projects = []; } else { state.projects = rawData.slice(1).map((r, idx) => ({ id: r[0] || Date.now().toString(), name: r[1] || 'Sans nom', start: r[2] || '', end: r[3] || '', status: r[4] || "Idée", desc: r[5] || '', channels: r[6] ? r[6].split(',').map(s => s.trim()).filter(Boolean) : [], budgetAds: r[7] || "0", budgetProd: r[8] || "0", driveLink: r[9] || "", plan: r[10] || "", checklist: r[11] ? JSON.parse(r[11]) : [], priority: r[12] || "Moyenne", trelloLink: r[13] || "", rowIndex: idx + 2 })); }
-    
-    renderKanban(); 
-    if (!document.getElementById('projects-timeline')?.classList.contains('hidden')) { renderTimeline(); } 
+
+    renderKanban();
+    if (!document.getElementById('projects-timeline')?.classList.contains('hidden')) { renderTimeline(); }
     if (!document.getElementById('projects-history')?.classList.contains('hidden')) { renderHistory(); }
-    
+
     initCalendar();
 }
 
@@ -2424,15 +2456,15 @@ function setupProjectEvents() {
     if (templateSelect) { templateSelect.addEventListener('change', (e) => { const key = e.target.value; if (!key || !PROJECT_TEMPLATES[key]) return; const tpl = PROJECT_TEMPLATES[key]; document.getElementById('proj-name').value = tpl.name; document.getElementById('proj-desc').value = tpl.desc; document.getElementById('proj-priority').value = tpl.priority; document.getElementById('proj-budget-ads').value = tpl.budgetAds; document.getElementById('proj-budget-prod').value = tpl.budgetProd; document.querySelectorAll('input[name="proj-channels"]').forEach(cb => { cb.checked = tpl.channels.includes(cb.value); }); state.currentProjectChecklist = tpl.tasks.map(t => ({ text: t, done: false })); renderChecklistBuilder(); }); }
 
     const addTaskBtn = document.getElementById('add-task-item-btn'); const taskInput = document.getElementById('new-task-input');
-    const handleAddTask = () => { 
-        const text = taskInput?.value.trim(); 
+    const handleAddTask = () => {
+        const text = taskInput?.value.trim();
         const assignee = document.getElementById('new-task-assignee')?.value.trim();
-        if (!text) return; 
+        if (!text) return;
         const fullText = assignee ? `${text} (Assigné à: ${assignee})` : text;
-        state.currentProjectChecklist.push({ text: fullText, done: false }); 
-        taskInput.value = ''; 
+        state.currentProjectChecklist.push({ text: fullText, done: false });
+        taskInput.value = '';
         if(document.getElementById('new-task-assignee')) document.getElementById('new-task-assignee').value = '';
-        renderChecklistBuilder(); 
+        renderChecklistBuilder();
     };
     if (addTaskBtn) addTaskBtn.addEventListener('click', handleAddTask); if (taskInput) { taskInput.addEventListener('keypress', (e) => { if (e.key === 'Enter') { e.preventDefault(); handleAddTask(); } }); }
 
@@ -2478,14 +2510,14 @@ function renderKanban() {
 
     state.projects.forEach(p => {
         let isArchived = false;
-        if (p.status === 'Publié' && p.end) { 
+        if (p.status === 'Publié' && p.end) {
             const dl = parseFMRDate(p.end);
             if (dl) {
-                dl.setHours(0,0,0,0); const today = new Date(); today.setHours(0,0,0,0); 
-                if (Math.floor((today - dl) / (1000 * 60 * 60 * 24)) >= 7) { isArchived = true; } 
+                dl.setHours(0,0,0,0); const today = new Date(); today.setHours(0,0,0,0);
+                if (Math.floor((today - dl) / (1000 * 60 * 60 * 24)) >= 7) { isArchived = true; }
             }
         }
-        if (isArchived) return; 
+        if (isArchived) return;
 
         const col = cols[p.status] || cols["Idée"]; counts[p.status] = (counts[p.status] || 0) + 1;
         if (col) {
@@ -2496,10 +2528,10 @@ function renderKanban() {
             if (p.end) {
                 const dl = parseFMRDate(p.end);
                 if (dl) {
-                    const today = new Date(); today.setHours(0,0,0,0); 
+                    const today = new Date(); today.setHours(0,0,0,0);
                     const diffDays = Math.ceil((dl - today) / (1000 * 60 * 60 * 24));
-                    if (diffDays < 0) { deadlineHtml = `<span class="deadline-tag is-overdue"><i class="fas fa-exclamation-circle"></i> En retard (${p.end})</span>`; } 
-                    else if (diffDays <= 3) { deadlineHtml = `<span class="deadline-tag is-approaching"><i class="fas fa-clock"></i> J-${diffDays} (${p.end})</span>`; } 
+                    if (diffDays < 0) { deadlineHtml = `<span class="deadline-tag is-overdue"><i class="fas fa-exclamation-circle"></i> En retard (${p.end})</span>`; }
+                    else if (diffDays <= 3) { deadlineHtml = `<span class="deadline-tag is-approaching"><i class="fas fa-clock"></i> J-${diffDays} (${p.end})</span>`; }
                     else { deadlineHtml = `<span class="deadline-tag"><i class="fas fa-calendar-alt"></i> ${p.end}</span>`; }
                 } else {
                     deadlineHtml = `<span class="deadline-tag"><i class="fas fa-calendar-alt"></i> ${p.end}</span>`;
@@ -2552,13 +2584,13 @@ window.openProjectDetailsModal = function(id) {
     let projectSalesTotal = 0; state.comptaRawRows.forEach(r => { if (r[11] !== "ANNULE" && r[11] !== "AVOIR" && r[11] !== "ECHANGE" && String(r[9]).includes(`[ProjetID:${p.id}]`)) { projectSalesTotal += parseFloat(r[4]) || 0; } });
     const totalBudget = (parseFloat(p.budgetAds) || 0) + (parseFloat(p.budgetProd) || 0); const netROI = projectSalesTotal - totalBudget;
     let checklistView = '<span style="color:var(--gray);">Aucune tâche définie.</span>';
-    if (p.checklist && p.checklist.length > 0) { 
+    if (p.checklist && p.checklist.length > 0) {
         checklistView = p.checklist.map((t, idx) => {
             let taskText = t.text; let assignHtml = '';
             const match = taskText.match(/\(Assigné à:\s*(.*?)\)/);
             if(match) { taskText = taskText.replace(match[0], '').trim(); assignHtml = `<span class="assignee-tag"><i class="fas fa-user"></i> ${match[1]}</span>`; }
             return `<label class="checklist-item ${t.done ? 'done' : ''}" style="margin-bottom:6px;"><input type="checkbox" ${t.done ? 'checked' : ''} onchange="toggleKanbanTask('${p.id}', ${idx}); openProjectDetailsModal('${p.id}');"><span>${taskText} ${assignHtml}</span></label>`;
-        }).join(''); 
+        }).join('');
     }
 
     body.innerHTML = `
@@ -2582,9 +2614,9 @@ function renderTimeline() {
     if (state.projects.length === 0) { container.innerHTML = '<p style="text-align:center; color:var(--gray);">Aucun projet planifié.</p>'; return; }
 
     const activeProjects = state.projects.filter(p => {
-        if (p.status === 'Publié') return false; 
+        if (p.status === 'Publié') return false;
         if (!p.end) return true;
-        const dl = parseFMRDate(p.end); 
+        const dl = parseFMRDate(p.end);
         if (!dl) return true;
         dl.setHours(0,0,0,0); const today = new Date(); today.setHours(0,0,0,0);
         return Math.floor((today - dl) / (1000 * 60 * 60 * 24)) < 7;
@@ -2607,7 +2639,7 @@ function renderHistory() {
     const tbody = document.getElementById('history-table-body'); const kpiContainer = document.getElementById('history-kpis'); if (!tbody || !kpiContainer) return;
     const archivedProjects = state.projects.filter(p => {
         if (p.status !== 'Publié' || !p.end) return false;
-        const dl = parseFMRDate(p.end); 
+        const dl = parseFMRDate(p.end);
         if (!dl) return false;
         dl.setHours(0,0,0,0); const today = new Date(); today.setHours(0,0,0,0);
         return Math.floor((today - dl) / (1000 * 60 * 60 * 24)) >= 7;
@@ -2652,7 +2684,7 @@ window.deleteProjectSheet = async function(id) {
 function createCardHTML(item) {
     const h = state.headers; const nameKey = h.find(x => x.toLowerCase().includes('nom')) || h[0]; const priceKey = detectBestPriceColumn(h, [item]); const statusKey = h.find(x => x.toLowerCase().includes('état') || x.toLowerCase().includes('condition')); const typeKey = h.find(x => x.toLowerCase().includes('type') || x.toLowerCase().includes('catégorie')); const imgKey = h.find(x => x.toLowerCase().includes('image') || x.toLowerCase().includes('photo')); const refKey = h.find(x => x.toLowerCase().includes('ref') || x.toLowerCase().includes('code') || x.toLowerCase().includes('sku'));
     const name = item[nameKey] || 'Sans nom'; const priceVal = (priceKey && item[priceKey]) ? parsePrice(item[priceKey]) : 0; const price = priceVal > 0 ? `${priceVal.toFixed(2)}€` : ''; const status = item[statusKey] || ''; const type = item[typeKey] || ''; const ref = (refKey && item[refKey]) ? item[refKey] : '';
-    let rawImg = item[imgKey] ? item[imgKey].split(',')[0].trim() : ''; let imgUrl = convertDriveImage(rawImg); const badgeText = ref || '';   
+    let rawImg = item[imgKey] ? item[imgKey].split(',')[0].trim() : ''; let imgUrl = convertDriveImage(rawImg); const badgeText = ref || '';
 
     return `<div class="product-image"><img src="${imgUrl}" alt="${name}" loading="lazy" referrerpolicy="no-referrer">${badgeText ? `<span class="product-ref-badge">${badgeText}</span>` : ''}</div><div class="product-info">${type ? `<div class="product-category">${type}</div>` : ''}<h3 class="product-title">${name}</h3><div class="product-footer" style="border:none; padding-top:5px;"><span class="product-price">${price}</span>${status ? `<span class="product-status">${status}</span>` : ''}</div><div class="card-actions"><button class="action-btn sold-btn" data-action="sold" title="Marquer comme Vendu"><i class="fas fa-shopping-bag"></i></button><button class="action-btn edit-btn" data-action="edit" title="Modifier"><i class="fas fa-pen"></i></button><button class="action-btn delete-btn" data-action="delete" title="Supprimer"><i class="fas fa-trash"></i></button></div></div><div class="product-confirm-delete"><div class="confirm-text"><i class="fas fa-exclamation-triangle"></i> Supprimer ce produit ?</div><div class="confirm-actions"><button class="btn btn-confirm-yes" data-action="confirm-del">Oui, supprimer</button><button class="btn btn-confirm-no" data-action="cancel-del">Annuler</button></div></div>`;
 }
@@ -2683,7 +2715,7 @@ function handleNav(e) {
     e.preventDefault(); document.querySelectorAll('nav a').forEach(a => a.classList.remove('active')); document.querySelectorAll('.tab-content').forEach(t => t.classList.remove('active'));
     const targetA = e.target.closest('a'); targetA.classList.add('active'); const tab = targetA.dataset.tab; const tabEl = document.getElementById(tab); if(tabEl) tabEl.classList.add('active');
     if(els.fab) els.fab.style.display = (tab === 'stock') ? 'block' : 'none';
-    
+
     if(tab === 'stock') { if(state.view === 'sheets') renderSheetList(); else renderProductList(); }
     if(tab === 'stats') initStatsDashboard();
     if(tab === 'form') initFormTab();
@@ -2709,19 +2741,41 @@ function findHeadersAndData(rawData) {
 function updateAuthState(loggedIn) {
     if (loggedIn) {
         if (els.loginOverlay) els.loginOverlay.classList.add('hidden');
-        if (state.currentSpreadsheetId) { if (els.sheetPrompt) els.sheetPrompt.classList.add('hidden'); if (els.app) els.app.style.display = 'block'; loadSpreadsheet(state.currentSpreadsheetId); } else { if (els.sheetPrompt) els.sheetPrompt.classList.remove('hidden'); if (els.app) els.app.style.display = 'none'; }
+        if (state.currentSpreadsheetId) {
+            if (els.sheetPrompt) els.sheetPrompt.classList.add('hidden');
+            if (els.app) els.app.style.display = 'block';
+            loadSpreadsheet(state.currentSpreadsheetId);
+        } else {
+            if (els.sheetPrompt) els.sheetPrompt.classList.remove('hidden');
+            if (els.app) els.app.style.display = 'none';
+            focusSheetIdInput();
+        }
     } else {
-        if (els.loginOverlay) els.loginOverlay.classList.remove('hidden'); if (els.sheetPrompt) els.sheetPrompt.classList.add('hidden'); if (els.app) els.app.style.display = 'none'; state.currentSpreadsheetId = null;
+        if (els.loginOverlay) els.loginOverlay.classList.remove('hidden');
+        if (els.sheetPrompt) els.sheetPrompt.classList.add('hidden');
+        if (els.app) els.app.style.display = 'none';
+        state.currentSpreadsheetId = null;
     }
 }
 
 async function loadSpreadsheet(id) {
-    if (!id) return; showNotification("Chargement et synchronisation globale...", "info"); const details = await googleApiManager.getSpreadsheetDetails(id);
+    if (!id) { focusSheetIdInput(); return; }
+    showNotification("Chargement et synchronisation globale...", "info");
+    const details = await googleApiManager.getSpreadsheetDetails(id);
     if (details) {
-        state.currentSpreadsheetId = id; localStorage.setItem('spreadsheetId', id); state.spreadsheetDetails = details;
-        if (els.sheetPrompt) els.sheetPrompt.classList.add('hidden'); if (els.app) els.app.style.display = 'block';
-        state.view = 'sheets'; renderSheetList(); updateBreadcrumbs(); preloadAllDataInBackground();
-    } else { if (els.sheetPrompt) els.sheetPrompt.classList.remove('hidden'); }
+        state.currentSpreadsheetId = id;
+        localStorage.setItem('spreadsheetId', id);
+        state.spreadsheetDetails = details;
+        if (els.sheetPrompt) els.sheetPrompt.classList.add('hidden');
+        if (els.app) els.app.style.display = 'block';
+        state.view = 'sheets';
+        renderSheetList();
+        updateBreadcrumbs();
+        preloadAllDataInBackground();
+    } else {
+        if (els.sheetPrompt) els.sheetPrompt.classList.remove('hidden');
+        focusSheetIdInput();
+    }
 }
 
 async function preloadAllDataInBackground() {
@@ -2732,7 +2786,7 @@ async function preloadAllDataInBackground() {
         await ensureClientsSheetExists(); const clientsRaw = await googleApiManager.getSheetData(state.currentSpreadsheetId, `${CLIENTS_SHEET_NAME}!A:F`); state.clients = (clientsRaw && clientsRaw.length >= 2) ? clientsRaw.slice(1).filter(r => r && r.some(c => c && String(c).trim() !== '')).map((r, i) => mapClientRow(r, i)) : [];
         await ensurePrestationsSheetExists(); const prestRaw = await googleApiManager.getSheetData(state.currentSpreadsheetId, `${PRESTATIONS_SHEET_NAME}!A:L`); state.prestations = (prestRaw && prestRaw.length >= 2) ? prestRaw.slice(1).map((r, i) => ({ id: r[0], clientId: r[1], date: r[2], demande: r[3], status: r[4]||'À traiter', prix: r[5], avancement: r[6], paiement: r[7]||'Non payé', typePrest: r[8]||'Standard', photoPiece: r[9]||'', modifications: r[10]||'', mesures: r[11]||'', rowIndex: i+2 })) : [];
         await ensureAgendaSheetExists(); const agendaRaw = await googleApiManager.getSheetData(state.currentSpreadsheetId, `${AGENDA_SHEET_NAME}!A:F`); state.agenda = (agendaRaw && agendaRaw.length >= 2) ? agendaRaw.slice(1).map((r, i) => ({ id: r[0], title: r[1], start: r[2], end: r[3], type: r[4], desc: r[5], rowIndex: i+2 })) : [];
-        
+
         const allSheets = state.spreadsheetDetails.sheets.filter(s => ![COMPTA_SHEET_NAME, PROJECTS_SHEET_NAME, EXPENSES_SHEET_NAME, CLIENTS_SHEET_NAME, PRESTATIONS_SHEET_NAME, AGENDA_SHEET_NAME].includes(s.properties.title));
         const ranges = allSheets.map(s => `'${s.properties.title.replace(/'/g, "''")}'!A:Z`);
         const stockData = await googleApiManager.getBatchSheetData(state.currentSpreadsheetId, ranges);
@@ -2750,14 +2804,26 @@ async function preloadAllDataInBackground() {
                 }
             });
         }
-        
+
         console.log("Synchronisation globale en arrière-plan réussie."); checkProjectDeadlines();
     } catch (err) { console.error("Erreur lors de la synchronisation globale en arrière-plan :", err); }
 }
 
-function handleChangeSheet() { if(confirm("Changer de fichier Google Sheet ?")) { state.currentSpreadsheetId = null; localStorage.removeItem('spreadsheetId'); updateAuthState(true); } }
+async function handleChangeSheet() {
+    const ok = await showFMRConfirm("Changer de fichier Google Sheet ?");
+    if (!ok) return;
+
+    state.currentSpreadsheetId = null;
+    state.currentSheet = null;
+    state.view = 'sheets';
+    localStorage.removeItem('spreadsheetId');
+    updateAuthState(true);
+
+    window.focus();
+    focusSheetIdInput();
+}
 function goBack() { state.view = 'sheets'; state.currentSheet = null; renderSheetList(); updateBreadcrumbs(); if (els.backBtn) els.backBtn.classList.add('hidden'); const filterBar = document.getElementById('stock-filters-bar'); if (filterBar) filterBar.style.display = 'none'; if (els.search) els.search.value = ''; state.currentPage = 1; const pag = document.getElementById('pagination-controls'); if (pag) pag.innerHTML = ''; }
-function updateBreadcrumbs() { if(!state.currentSpreadsheetId) return; const root = state.spreadsheetDetails?.properties?.title || 'Spreadsheet'; if(state.view === 'sheets') { if(els.breadcrumbs) els.breadcrumbs.innerHTML = `<span class="current-folder">${root}</span>`; if(els.title) els.title.innerHTML = `<i class="fas fa-book"></i> ${root}`; } else { if(els.breadcrumbs) els.breadcrumbs.innerHTML = `<a href="#" onclick="goBack()">${root}</a> / <span class="current-folder">${state.currentSheet.title}</span>`; if(els.title) els.title.innerHTML = `<i class="fas fa-folder-open"></i> ${state.currentSheet.title}`; } updateHeaderActions();  }
+function updateBreadcrumbs() { if(!state.currentSpreadsheetId) return; const root = state.spreadsheetDetails?.properties?.title || 'Spreadsheet'; if(state.view === 'sheets') { if(els.breadcrumbs) els.breadcrumbs.innerHTML = `<span class="current-folder">${root}</span>`; if(els.title) els.title.innerHTML = `<i class="fas fa-book"></i> ${root}`; } else { if(els.breadcrumbs) els.breadcrumbs.innerHTML = `<a href="#" onclick="goBack()">${root}</a> / <span class="current-folder">${state.currentSheet.title}</span>`; if(els.title) els.title.innerHTML = `<i class="fas fa-folder-open"></i> ${state.currentSheet.title}`; } updateHeaderActions(); }
 function updateHeaderActions() { const btnImp = document.getElementById('header-btn-import'); const btnExp = document.getElementById('header-btn-export'); if (!btnExp) return; const btnExpText = btnExp.querySelector('span'); if (state.view === 'sheets') { if (btnImp) btnImp.style.display = 'none'; if (btnExpText) btnExpText.textContent = "Tout Exporter"; } else { if (btnImp) btnImp.style.display = 'inline-flex'; if (btnExpText) btnExpText.textContent = "Exporter Dossier"; } }
 function handleExportClick() { if (state.view === 'sheets') exportGlobalCSV(); else exportLocalCSV(); }
 
@@ -2791,7 +2857,7 @@ async function renderProductList() {
     let filtered = state.data.filter(item => { const matchesTerm = Object.values(item).some(v => String(v).toLowerCase().includes(term)); if (!matchesTerm) return false; if (priceFilter && priceKey) { const p = parsePrice(item[priceKey]); if (priceFilter === "0-30" && (p < 0 || p > 30)) return false; if (priceFilter === "30-70" && (p <= 30 || p > 70)) return false; if (priceFilter === "70-150" && (p <= 70 || p > 150)) return false; if (priceFilter === "150+" && p <= 150) return false; } return true; });
     if (sortFilter === "price-asc" && priceKey) { filtered.sort((a, b) => parsePrice(a[priceKey]) - parsePrice(b[priceKey])); } else if (sortFilter === "price-desc" && priceKey) { filtered.sort((a, b) => parsePrice(b[priceKey]) - parsePrice(a[priceKey])); } else if (sortFilter === "name-asc") { const nameKey = state.headers.find(x => x.toLowerCase().includes('nom')) || state.headers[0]; filtered.sort((a, b) => String(a[nameKey] || '').localeCompare(String(b[nameKey] || ''))); }
     const totalItems = filtered.length; const totalPages = Math.ceil(totalItems / state.itemsPerPage); if (state.currentPage > totalPages) state.currentPage = totalPages || 1; if (state.currentPage < 1) state.currentPage = 1;
-    const start = (state.currentPage - 1) * state.itemsPerPage; const end = start + state.itemsPerPage; const paginatedItems = filtered.slice(start, end); els.grid.innerHTML = ''; 
+    const start = (state.currentPage - 1) * state.itemsPerPage; const end = start + state.itemsPerPage; const paginatedItems = filtered.slice(start, end); els.grid.innerHTML = '';
     if(totalItems === 0) { els.grid.innerHTML = '<div class="no-products"><p>Aucun résultat.</p></div>'; const pag = document.getElementById('pagination-controls'); if (pag) pag.innerHTML = ''; return; }
     paginatedItems.forEach(item => { const card = document.createElement('div'); card.className = 'product-card'; card.dataset.row = item.gSheetRowIndex; card.innerHTML = createCardHTML(item); els.grid.appendChild(card); }); renderPaginationControls(totalPages);
 }
@@ -2896,7 +2962,7 @@ async function handleFormSheetChange(e) {
 async function handleMainFormSubmit(e) {
     e.preventDefault(); const sheetTitle = document.getElementById('form-sheet-select')?.value; const submitBtn = document.getElementById('form-submit-btn'); if (!sheetTitle || state.formHeaders.length === 0) return;
     const values = state.formHeaders.map((h, i) => document.getElementById(`main-field-${i}`).value);
-    
+
     const isDepot = document.getElementById('is-depot-vente')?.value === 'Oui';
     const depositaire = document.getElementById('nom-depositaire')?.value || '';
     const depotIdx = state.formHeaders.findIndex(h => h.toLowerCase().includes('dépôt') || h.toLowerCase().includes('depot'));
@@ -3044,11 +3110,11 @@ function renderCleanChart(dataObj) {
     mainChartInstance = new Chart(ctx, { type: 'doughnut', data: { labels: finalLabels, datasets: [{ data: finalData, backgroundColor: ['#F76B15', '#00A6ED', '#4CAF50', '#9c27b0', '#FF9800', '#795548', '#B0BEC5'], borderWidth: 2, borderColor: '#FFFFFF' }] }, options: { responsive: true, plugins: { legend: { position: 'right', labels: { boxWidth: 14, font: { size: 12 } } } } } });
 }
 
-function createPicker() { if (!window.google || !window.google.picker) return; const token = googleApiManager.gapi.client.getToken(); if (!token) return; const sheetPrompt = document.getElementById('sheet-prompt'); if (sheetPrompt) sheetPrompt.classList.add('hidden'); const view = new google.picker.View(google.picker.ViewId.SPREADSHEETS); const picker = new google.picker.PickerBuilder().setAppId(googleApiManager.CLIENT_ID.split('-')[0]).setOAuthToken(token.access_token).addView(view).setCallback((data) => { if (data[google.picker.Response.ACTION] === google.picker.Action.PICKED) { const id = data.docs[0].id; document.getElementById('spreadsheet-id-input').value = id; loadSpreadsheet(id); } else if (data[google.picker.Response.ACTION] === google.picker.Action.CANCEL) { if (sheetPrompt && !state.currentSpreadsheetId) { sheetPrompt.classList.remove('hidden'); } } }).build(); picker.setVisible(true); }
+function createPicker() { if (!window.google || !window.google.picker) return; const token = googleApiManager.gapi.client.getToken(); if (!token) return; const sheetPrompt = document.getElementById('sheet-prompt'); if (sheetPrompt) sheetPrompt.classList.add('hidden'); const view = new google.picker.View(google.picker.ViewId.SPREADSHEETS); const picker = new google.picker.PickerBuilder().setAppId(googleApiManager.CLIENT_ID.split('-')[0]).setOAuthToken(token.access_token).addView(view).setCallback((data) => { if (data[google.picker.Response.ACTION] === google.picker.Action.PICKED) { const id = data.docs[0].id; document.getElementById('spreadsheet-id-input').value = id; loadSpreadsheet(id); } else if (data[google.picker.Response.ACTION] === google.picker.Action.CANCEL) { if (sheetPrompt && !state.currentSpreadsheetId) { sheetPrompt.classList.remove('hidden'); focusSheetIdInput(); } } }).build(); picker.setVisible(true); }
 function setupTheme() { const themeToggle = document.getElementById('theme-checkbox'); if(themeToggle) { themeToggle.addEventListener('change', () => { const t = themeToggle.checked ? 'dark' : 'light'; document.body.setAttribute('data-theme', t); localStorage.setItem('theme', t); }); const saved = localStorage.getItem('theme') || 'light'; document.body.setAttribute('data-theme', saved); themeToggle.checked = (saved === 'dark'); } }
 function showFMRConfirm(message) { return new Promise((resolve) => { let existingModal = document.getElementById('fmr-confirm-modal'); if (existingModal) existingModal.remove(); const modalHtml = `<div class="modal" id="fmr-confirm-modal" style="display: block; z-index: 30000 !important;"><div class="modal-content" style="max-width: 420px; text-align: center; padding: 10px;"><div class="modal-header" style="border-bottom: none; justify-content: center;"><h3 style="color: var(--danger); font-size: 1.2rem;"><i class="fas fa-exclamation-triangle"></i> Confirmation</h3></div><div class="modal-body" style="padding: 10px 20px 20px 20px; font-size: 1rem; color: var(--dark); font-weight: 600;">${message}</div><div class="modal-footer" style="border-top: none; justify-content: center; gap: 15px; padding-bottom: 20px;"><button type="button" class="btn btn-secondary" id="fmr-cancel-btn" style="min-width: 110px;">Annuler</button><button type="button" class="btn btn-finish" id="fmr-ok-btn" style="background-color: var(--danger); margin-top:0; min-width: 110px;">Confirmer</button></div></div></div>`; document.body.insertAdjacentHTML('beforeend', modalHtml); const modalEl = document.getElementById('fmr-confirm-modal'); const okBtn = document.getElementById('fmr-ok-btn'); const cancelBtn = document.getElementById('fmr-cancel-btn'); const cleanup = (result) => { modalEl.remove(); resolve(result); }; okBtn.onclick = () => cleanup(true); cancelBtn.onclick = () => cleanup(false); modalEl.onclick = (e) => { if (e.target === modalEl) cleanup(false); }; }); }
 function showNotification(msg, type) { const div = document.createElement('div'); div.className = `notification ${type}`; div.innerHTML = `<div class="notification-content"><strong>${type==='error'?'Erreur':'Info'}</strong><br>${msg}</div><button class="close-notif">×</button>`; div.querySelector('.close-notif').onclick = () => div.remove(); const notifContainer = document.getElementById('notification-container'); if (notifContainer) notifContainer.appendChild(div); setTimeout(() => div.remove(), 4000); }
 function handleApiError(e, ctx) { if (e.status === 401 || e.status === 403) googleApiManager.handleLogin(); showNotification(`Erreur (${ctx})`, "error"); }
-function closeModal(modal) { if (modal) modal.style.display = 'none'; }
+function closeModal(m) { if (m) m.style.display = 'none'; }
 
 document.addEventListener('DOMContentLoaded', initializeApp);
