@@ -465,7 +465,7 @@ const BREVO_CAMPAIGN_TEMPLATES = {
 };
 
 const brevoManager = {
-    getConfig: () => {
+  getConfig: () => {
         let savedName = localStorage.getItem('brevo_sender_name') || 'FMR';
         if (savedName === 'Backroom by FMR') savedName = 'FMR';
         return {

@@ -94,7 +94,7 @@ function createWindow() {
 mainWindow = new BrowserWindow({
 width: 1400,
 height: 900,
-title: 'Backroom by FMR',
+title: 'FMR',
 icon: path.join(__dirname, 'Logo-FMR.png'),
  
 webPreferences: {
